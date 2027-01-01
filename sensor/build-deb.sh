@@ -15,7 +15,7 @@ Maintainer: Telieou-source <Telieou-source@users.noreply.github.com>
 Depends: nodejs (>= 18), suricata, adduser, iproute2
 Section: net
 Priority: optional
-Homepage: https://github.com/Telieou-source/household-pc-forensics
+Homepage: https://github.com/Telieou-source/HomeGuard
 Description: HomeGuard network sensor
  Runs Suricata on a mirror port and shares alerts with the HomeGuard app.
 C

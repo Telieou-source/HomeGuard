@@ -14,7 +14,7 @@ device in the house with a small sensor. Windows, macOS and Linux.
 
 ## Quick start
 
-Download from [Releases](https://github.com/Telieou-source/household-pc-forensics/releases), or [build it yourself](#build-from-source).
+Download from [Releases](https://github.com/Telieou-source/HomeGuard/releases), or [build it yourself](#build-from-source).
 
 | System | File | Install |
 |---|---|---|
@@ -213,8 +213,8 @@ for a fix, but only your click on the computer makes it happen.
 Needs Node.js 22.12 or newer.
 
 ```
-git clone https://github.com/Telieou-source/household-pc-forensics
-cd household-pc-forensics/homeguard
+git clone https://github.com/Telieou-source/HomeGuard
+cd HomeGuard
 npm install
 npm start                  # run it
 npm test                   # synthetic tests; set PWSH to a PowerShell 7 path to include the Windows scripts
@@ -234,7 +234,7 @@ sh sensor/build-deb.sh     # sensor package (needs dpkg-deb)
 
 ## Status
 
-Version 0.10.1, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/household-pc-forensics/issues).
+Version 0.10.1, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
 
 | Part | Tried on |
 |---|---|
@@ -247,7 +247,7 @@ Version 0.10.1, early software. Reports are welcome in [Issues](https://github.c
 
 ## Credits
 
-MIT license (see the repository). Uses [Electron](https://www.electronjs.org) and
+MIT license (see [LICENSE](LICENSE)). Uses [Electron](https://www.electronjs.org) and
 [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT). The private link uses
 [Tailscale](https://github.com/tailscale/tailscale) (BSD-3-Clause) and its dependencies, listed in `link/LICENSES.txt`. Device makers come from
 [oui-data](https://github.com/silverwind/oui-data) (BSD-2-Clause) and the IEEE list. Suricata, Npcap and the Emerging Threats rules are

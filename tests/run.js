@@ -1,5 +1,5 @@
 'use strict';
-// Synthetic tests: node homeguard/tests/run.js   (set PWSH=/path/to/pwsh to also run the collector on stand-in data)
+// Synthetic tests: node tests/run.js   (set PWSH=/path/to/pwsh to also run the collector on stand-in data)
 const assert = require('assert'); const fs = require('fs'); const os = require('os'); const path = require('path');
 const { spawnSync } = require('child_process'); const { PassThrough } = require('stream');
 const { createCore, serve, redactor } = require('../server/index.js'); const R = require('../server/rules.js');

@@ -6,7 +6,7 @@
   "description": "Security check for this computer. On Windows, fixes you approve one at a time.",
   "author": {
     "name": "Telieou-source",
-    "url": "https://github.com/Telieou-source"
+    "url": "https://github.com/Telieou-source/HomeGuard"
   },
   "license": "MIT",
   "server": {
