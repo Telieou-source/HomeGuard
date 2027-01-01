@@ -25,7 +25,8 @@ Download from [Releases](https://github.com/Telieou-source/HomeGuard/releases), 
 | Other Linux | `HomeGuard-…-linux-x86_64.AppImage` | Make it executable, open it |
 | Network sensor | `homeguard-sensor-…-all.deb` | See [Whole-home monitoring](#whole-home-monitoring) |
 
-The builds are not signed by a registered publisher, so Windows and macOS warn before the first start. Compare the file with
+The Mac apps are signed with an Apple Developer ID and checked by Apple. The Windows app is not signed by a registered publisher, so
+Windows warns before the first start. Compare the file with
 `SHA256SUMS.txt` in the same release.
 
 Then open HomeGuard and:
@@ -258,7 +259,7 @@ Version 0.10.3, early software. Reports are welcome in [Issues](https://github.c
 | Phone page | Simulated phone sizes in a browser; not yet on a real iPhone or Android phone |
 | Link away from home | Linux, over a real encrypted link to a stand-in server; Windows up to Tailscale's sign-in page; not yet with a real Tailscale account |
 | Export | Linux; on Windows the files it makes, not yet the save window |
-| macOS version | Builds, not yet run on a Mac |
+| macOS version | Signed and checked by Apple; opens on an Apple chip, not yet used beyond that |
 
 ## Credits
 
