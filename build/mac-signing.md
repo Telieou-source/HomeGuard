@@ -40,3 +40,8 @@ In [App Store Connect](https://appstoreconnect.apple.com/access/integrations/api
 can be downloaded only once.
 
 If the certificate or key is ever exposed, revoke it on the same Apple pages.
+
+## If Apple takes long
+
+Apple can hold a developer's first app for a day or more, and the build stops waiting after an hour. Do not send it again meanwhile. Run the
+**Apple check status** workflow, and run **Mac apps** again once it says `Accepted`.
