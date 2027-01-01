@@ -59,7 +59,6 @@
         }
       ],
       "category": "public.app-category.utilities",
-      "identity": null,
       "extraResources": [
         {
           "from": "link/bin/darwin-${arch}",

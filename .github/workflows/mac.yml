@@ -26,6 +26,28 @@ jobs:
         with:
           go-version-file: link/go.mod
           cache: false
+      - name: Check the signing secrets
+        if: ${{ inputs.sign }}
+        env:
+          CERT: ${{ secrets.MAC_CERTIFICATE }}
+          PASS: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.APPLE_API_KEY }}
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          stop() { echo "::error::$1 See build/mac-signing.md."; exit 1; }
+          for n in CERT PASS KEY KEY_ID ISSUER; do [ -n "${!n}" ] || stop "A signing secret is missing ($n)."; done
+          umask 077; d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT
+          printf '%s' "$CERT" | tr -d '[:space:]' | base64 -D > "$d/c.p12" 2>/dev/null || stop "MAC_CERTIFICATE is not valid Base64."
+          openssl pkcs12 -in "$d/c.p12" -passin env:PASS -nokeys -out "$d/c.pem" 2>/dev/null || stop "MAC_CERTIFICATE could not be opened with MAC_CERTIFICATE_PASSWORD."
+          name="$(openssl x509 -in "$d/c.pem" -noout -subject -nameopt multiline,utf8,-esc_msb | sed -n 's/^ *commonName *= //p')"
+          case "$name" in "Developer ID Application: "*) ;; *) stop "The certificate is not of the type Developer ID Application." ;; esac
+          echo "::add-mask::$name"; echo "::add-mask::${name#Developer ID Application: }"; who="${name#Developer ID Application: }"; echo "::add-mask::${who% (*}"
+          openssl x509 -in "$d/c.pem" -noout -checkend 86400 >/dev/null || stop "The certificate has expired."
+          echo "Certificate: fine, valid until $(openssl x509 -in "$d/c.pem" -noout -enddate | cut -d= -f2)"
+          printf '%s' "$KEY" > "$d/k.p8"
+          xcrun notarytool history --key "$d/k.p8" --key-id "$KEY_ID" --issuer "$ISSUER" > /dev/null 2> "$d/err" || { tail -3 "$d/err"; stop "Apple did not accept the API key. Check APPLE_API_KEY, APPLE_API_KEY_ID and APPLE_API_ISSUER."; }
+          echo "API key: accepted by Apple"
       - run: npm ci
       - run: npm test
       - run: npm run link
