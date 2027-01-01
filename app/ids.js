@@ -43,5 +43,5 @@
   const act = (n, a) => call(n, a).then(refresh, (e) => say(e.message));
   const update = () => act('ids_update');
   $('idsGo').onclick = () => act(d && d.state !== 'off' ? 'ids_stop' : 'ids_start'); $('idsRules').onclick = update; $('idsTest').onclick = () => act('ids_test'); $('idsCopy').onclick = () => window.hgAsk(d ? d.alerts.map(plain) : [], false); $('idsAsk').onclick = () => window.hgAsk(d ? d.alerts.map(plain) : [], true); $('idsClear').onclick = () => act('ids_clear'); $('idsNet').onchange = () => act('ids_choose', { address: $('idsNet').value });
-  window.refreshIds = refresh; setInterval(refresh, 2500);
+  window.refreshIds = refresh; document.addEventListener('visibilitychange', refresh); setInterval(refresh, 2500);
 })();

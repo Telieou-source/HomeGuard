@@ -31,7 +31,7 @@ function html(rows, meta) {
   const section = (p) => {
     const list = rows.filter((r) => r.type === p); const level = list.some((r) => r.level); const addr = list.some((r) => r.address); const count = list.some((r) => r.count !== ''); const first = list.some((r) => r.first); const last = list.some((r) => r.last);
     const head = [level && 'Level', 'What', addr && 'Address', count && 'Times', first && 'First', last && 'Last'].filter(Boolean);
-    const none = p === 'findings' && !meta.checked ? 'No security check was run since HomeGuard opened.' : 'None.';
+    const none = p === 'findings' && !meta.checked ? 'No security check was run since HomeGuard started.' : 'None.';
     return `<h2>${PARTS[p]} (${list.length})</h2>${list.length ? `<table><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${list.map((r) => `<tr>${level ? `<td class="s ${esc(r.level)}">${esc(LEVEL[r.level] || '')}</td>` : ''}<td class="w"><b>${esc(r.title)}</b>${r.details ? `<p>${esc(r.details)}</p>` : ''}${r.note ? `<p class="n">${esc(r.note)}</p>` : ''}</td>${addr ? `<td>${esc(r.address)}</td>` : ''}${count ? `<td>${esc(r.count)}</td>` : ''}${first ? `<td class="t">${esc(when(r.first))}</td>` : ''}${last ? `<td class="t">${esc(when(r.last))}</td>` : ''}</tr>`).join('')}</tbody></table>` : `<p>${none}</p>`}`;
   };
   return `<!DOCTYPE html>

@@ -77,7 +77,7 @@
       el(o, 'li', 'The phone then shows how to keep HomeGuard as an app.');
       el(p, 'p', `The square works once, until ${clock(ph.code.until)}. Anyone who scans it before you can add their phone, so do not share a picture of it.`, 'mut');
       const m = el(p, 'details', null, 'plain'); m.open = manual; m.ontoggle = () => { manual = m.open; }; el(m, 'summary', 'Type it instead'); el(m, 'p', 'Open this address on the phone, then type the code:'); el(m, 'span', ph.address, 'code'); el(m, 'span', ph.code.text, 'code');
-    } else el(p, 'p', `The phone page is on at ${ph.address}. It works while this computer is on and HomeGuard is open.`);
+    } else el(p, 'p', `The phone page is on at ${ph.address}. It works while this computer is on and HomeGuard is running.`);
     for (const x of ph.phones) { const r = el(p, 'div', null, 'src'); const t = el(r, 'div'); el(t, 'b', x.name); el(t, 'p', `Added ${when(x.added)}. Last used ${when(x.last)}.`, 'mut'); el(r, 'button', 'Remove', 'small').onclick = () => act('phone_remove', x.id); }
     if (ph.on && ph.print && ph.phones.length) { const f = el(p, 'details', null, 'plain'); f.open = prints; f.ontoggle = () => { prints = f.open; }; el(f, 'summary', 'Certificate fingerprint'); el(f, 'p', 'If you install the HomeGuard certificate on a phone, its SHA-256 fingerprint should be this:', 'mut'); el(f, 'span', ph.print, 'code'); }
     away(p);
@@ -92,5 +92,5 @@
   async function refresh() { if ($('home').hidden || document.hidden) return; try { [d, ph] = await Promise.all([call('home_read'), call('phone_read')]); draw(); } catch (e) { say(e.message); } }
   $('homeScan').onclick = () => act('home_scan'); $('homeSet').onclick = async () => { $('homeSet').disabled = true; $('homeState').textContent = 'Looking for devices…'; await act('home_set', !d.home); $('homeSet').disabled = false; };
   $('linkForm').onsubmit = async (e) => { e.preventDefault(); const b = $('linkForm').querySelector('button'); b.disabled = true; say('Connecting…'); try { await call('link_add', $('linkCode').value); $('linkCode').value = ''; say('Linked.'); } catch (x) { say(x.message); } b.disabled = false; refresh(); };
-  window.refreshHome = refresh; setInterval(refresh, 2500);
+  window.refreshHome = refresh; document.addEventListener('visibilitychange', refresh); setInterval(refresh, 2500);
 })();

@@ -13,8 +13,11 @@ const DATA = WIN ? path.join(process.env.LOCALAPPDATA || os.homedir(), 'HomeGuar
   : process.platform === 'darwin' ? path.join(os.homedir(), 'Library', 'Application Support', 'HomeGuard')
     : path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'homeguard');
 
+const checks = new Set(); // read-only checks still running, so they can be ended when HomeGuard quits. Fixes are never cut off.
+const stopChecks = () => { for (const p of checks) p.kill(); };
 function powershell(script, args, onDone) {
   const p = spawn(PS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, script), ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (script === 'collect.ps1') { checks.add(p); p.on('close', () => checks.delete(p)); }
   const out = []; const err = []; let ended = false;
   const end = (r) => { if (!ended) { ended = true; onDone(r); } };
   p.stdout.on('data', (d) => out.push(d));
@@ -203,7 +206,7 @@ function serve(core, input, output) {
     try { m = JSON.parse(line); } catch { return send({ id: null, error: { code: -32700, message: 'Parse error' } }); }
     if (!m || m.id === undefined || !m.method) return; // notification or response
     const p = m.params || {};
-    if (m.method === 'initialize') return send({ id: m.id, result: { protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'homeguard', version: '0.10.3' }, instructions: 'Start with security_check. Explain findings in plain language, separate [E] from [I], and always mention what was not checked. Fixes need the person\'s own click on the PC.' } });
+    if (m.method === 'initialize') return send({ id: m.id, result: { protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'homeguard', version: '0.10.4' }, instructions: 'Start with security_check. Explain findings in plain language, separate [E] from [I], and always mention what was not checked. Fixes need the person\'s own click on the PC.' } });
     if (m.method === 'ping') return send({ id: m.id, result: {} });
     if (m.method === 'tools/list') return send({ id: m.id, result: { tools: core.tools } });
     if (m.method === 'tools/call') {
@@ -219,4 +222,4 @@ if (require.main === module) {
   serve(createCore(), process.stdin, process.stdout);
   process.stdin.on('end', () => process.exit(0));
 }
-module.exports = { createCore, serve, redactor, DATA };
+module.exports = { createCore, stopChecks, serve, redactor, DATA };

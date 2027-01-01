@@ -94,6 +94,7 @@ func main() {
 			}
 		}
 		closing.Store(true)
+		time.AfterFunc(4*time.Second, func() { os.Exit(0) }) // never outlive HomeGuard, even if closing hangs
 		s.Close()
 		os.Exit(0)
 	}()

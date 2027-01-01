@@ -176,13 +176,26 @@ Object.assign(tests, {
   },
 });
 if (process.env.PWSH) tests['installer: firewall rules for every starting point'] = () => {
-  const run = (r) => { const x = require('child_process').spawnSync(process.env.PWSH, ['-NoProfile', '-File', path.join(__dirname, 'mock-firewall.ps1'), path.join(__dirname, '..', 'server', 'firewall.ps1'), r], { encoding: 'utf8' }); assert.strictEqual(x.status, 0, x.stderr); return x.stdout.trim(); };
+  const run = (r) => { const x = require('child_process').spawnSync(process.env.PWSH, ['-NoProfile', '-File', path.join(__dirname, 'mock-firewall.ps1'), path.join(__dirname, '..', 'server', 'firewall.ps1'), r], { encoding: 'utf8' }); assert.strictEqual(x.status, 0, x.stderr); return x.stdout.trim().split(';').filter((y) => !y.startsWith('link:')).join(';'); };
   const ok = 'Allow/Private/TCP47800+47801';
   assert.strictEqual(run(''), ok); assert.strictEqual(run('Block/Public'), `Block/Public/TCP;${ok}`); assert.strictEqual(run('Block/Private'), 'Block/Private/TCP'); assert.strictEqual(run('Block/Any'), 'Block/Any/TCP'); // a choice to block stays
   assert.strictEqual(run('Allow/Private;Allow/Private/UDP;Block/Public;Block/Public/UDP'), 'Allow/Private/TCP;Allow/Private/UDP;Block/Public/TCP;Block/Public/UDP'); // Windows' own pair is left alone
   assert.strictEqual(run('Allow/Private;Block/Private'), 'Allow/Private/TCP;Block/Public/TCP'); // repairs what 0.10.1 did
-  assert.strictEqual(run('Allow/Private, Public'), 'Allow/Private/TCP'); assert.strictEqual(run('Allow/Public;Block/Private'), 'Allow/Private/TCP;Block/Public/TCP'); assert.strictEqual(run('Allow/Any/TCP/D:\\other.exe'), `Allow/Any/TCP;${ok}`); // another program's rule is not touched
+  assert.strictEqual(run('Allow/Private, Public'), 'Allow/Private/TCP'); assert.strictEqual(run('Allow/Public;Block/Private'), 'Allow/Private/TCP;Block/Public/TCP'); assert.strictEqual(run('Allow/Any/TCP/D:\\other.exe'), `other:Allow/Any/TCP;${ok}`); // another program's rule is not touched
 };
+const FW = (r, ...more) => { const x = spawnSync(process.env.PWSH, ['-NoProfile', '-File', path.join(__dirname, 'mock-firewall.ps1'), path.join(__dirname, '..', 'server', 'firewall.ps1'), r, ...more], { encoding: 'utf8' }); assert.strictEqual(x.status, 0, x.stderr); return x.stdout.trim().split(';').filter(Boolean); };
+if (process.env.PWSH) Object.assign(tests, {
+  'installer: the private link is never open to public networks'() {
+    const link = (r) => FW(r).filter((x) => x.startsWith('link:')).map((x) => x.slice(5));
+    assert.deepStrictEqual(link(''), ['Block/Any/Any']); // nothing allowed, and Windows has no reason to ask
+    assert.deepStrictEqual(link('Allow/Private, Public/TCP/link;Allow/Private, Public/UDP/link'), ['Allow/Private/TCP', 'Allow/Private/UDP', 'Block/Public/Any']); // what 0.10.3 left on a real PC
+    assert.deepStrictEqual(link('Allow/Private/TCP/link;Block/Public/TCP/link'), ['Allow/Private/TCP', 'Block/Public/TCP']); assert.deepStrictEqual(link('Allow/Any/TCP/link;Block/Any/TCP/link'), ['Allow/Private/TCP', 'Block/Public/TCP']);
+    assert.deepStrictEqual(link('Block/Any/TCP/link'), ['Block/Any/TCP']); assert.deepStrictEqual(link('Block/Private, Public/TCP/link'), ['Block/Private, Public/TCP']); assert.deepStrictEqual(link('Block/Public/TCP/link'), ['Block/Public/TCP', 'Block/Any/Any']); // a choice to block stays
+    assert.deepStrictEqual(link('Block/Any/Any/link'), ['Block/Any/Any']); // the next update adds nothing
+    assert.deepStrictEqual(FW('Allow/Public/TCP/C:\\Other\\homeguard.exe').filter((x) => /^other:|^(?!link:).*Public/.test(x)).length, 1); // another program is left alone
+  },
+  'installer: uninstalling removes the rules of both programs and no others'() { assert.deepStrictEqual(FW('Allow/Private;Block/Public/UDP;Allow/Private/TCP/link;Block/Any/Any/link;Block/Any/TCP/link/Off;Allow/Any/TCP/C:\\Other\\x.exe', '-Remove'), ['other:Allow/Any/TCP']); },
+});
 const PH = require('../server/phone.js');
 Object.assign(tests, {
   async 'phone: certificate is good for home addresses only'() {
@@ -297,5 +310,50 @@ if (process.env.PWSH) tests['Windows monitor script on stand-in data'] = () => {
   const got = []; const errs = []; const f = windowsReader((x) => got.push(x), (e) => errs.push(e)); r.stdout.split('\n').filter(Boolean).forEach(f);
   assert.deepStrictEqual(errs, [], r.stdout + r.stderr); assert.strictEqual(got.length, 2); const c = got[1].conns; assert.strictEqual(c.length, 2); assert(c[0].listen && !c[1].listen && c[1].trying); assert.strictEqual(c[1].process, 'pwsh'); assert.strictEqual(c[1].sig, 'NotSigned'); assert.strictEqual(c[1].remotePort, 443); assert.deepStrictEqual(got[0].dns, [['a.example', '9.9.9.9']]); assert(got[1].rx >= 0);
 };
+const BG = require('../app/background.js');
+const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hg-'));
+Object.assign(tests, {
+  'ids: HomeGuard names itself for its own test, and only on this computer'() {
+    const test = (x) => JSON.stringify({ event_type: 'alert', src_ip: '192.168.1.5', src_port: 5000, dest_ip: '192.168.1.1', dest_port: 53, proto: 'UDP', app_proto: 'dns', alert: { signature_id: 9000001, signature: 'HomeGuard test: detection is working', severity: 3 }, dns: { query: [{ rrname: IDS.TEST_NAME }] }, ...x });
+    const e = new IDS.Events(() => {}, { own: () => new Set(['192.168.1.5']) }); e.line(test()); e.line(test({ src_ip: '192.168.1.9' })); e.line(test({ alert: { signature_id: 7, signature: 'x', severity: 3 } }));
+    const wrong = () => ({ name: 'msedgewebview2', sure: false }); const l = IDS.describe(e, wrong); const of = (sid, dev) => l.find((a) => a.sid === sid && (a.device === 'this computer') === dev);
+    assert.strictEqual(of(9000001, true).program, 'HomeGuard'); assert.strictEqual(of(9000001, false).program, ''); assert.match(of(7, true).program, /^probably msedgewebview2/); assert(l.filter((a) => a.sid === 9000001).every((a) => a.tune === null));
+  },
+  'export: the sites and the hiding choice start fresh each time the window opens'() {
+    const mk = (x = {}) => ({ textContent: '', hidden: false, ...x }); const site = mk({ checked: true }); const $ = { export: mk({ showModal() { this.open = true; }, close() {} }), exMsg: mk(), exportOpen: mk(), exShow: mk(), exHide: mk({ checked: false }), exClose: mk(), exForm: mk(), exSave: mk(), exParts: { querySelector: (q) => (q === '[value=connections]' ? site : null) } };
+    require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../app/export.js'), 'utf8'), { $: (i) => $[i], call: async () => null });
+    $.exportOpen.onclick(); assert.strictEqual(site.checked, false); assert.strictEqual($.exHide.checked, true); assert($.export.open); assert.match(fs.readFileSync(path.join(__dirname, '../app/index.html'), 'utf8'), /value="connections">/);
+  },
+  async 'background: asks once, remembers, and can be changed'() {
+    const d = temp(); let closing = BG.createClosing(d); const did = []; let answer = null; const make = (tray = true) => BG.createCloser({ closing, canHide: async () => tray, ask: async () => { did.push('ask'); return answer; }, hide: () => did.push('hide'), quit: () => did.push('quit') }); const go = async (...a) => { did.length = 0; await make(...a)(); return did.join(); };
+    assert.strictEqual(await go(), 'ask'); assert.strictEqual(closing.choice, 'ask'); // cancelled: the window stays and nothing is remembered
+    answer = 'background'; assert.strictEqual(await go(), 'ask,hide'); closing = BG.createClosing(d); assert.strictEqual(await go(), 'hide'); // kept after a restart
+    assert.strictEqual(await go(false), 'quit'); assert.strictEqual(closing.choice, 'background'); // no place for an icon: today's behaviour
+    closing.choose('quit'); assert.strictEqual(await go(), 'quit'); closing.choose('ask'); answer = 'quit'; assert.strictEqual(await go(), 'ask,quit'); assert.throws(() => closing.choose('x')); fs.writeFileSync(path.join(d, 'background.json'), '{bad'); assert.strictEqual(BG.createClosing(d).choice, 'ask');
+    let free; let asked = 0; const c = BG.createCloser({ closing: { choice: 'ask' }, canHide: async () => true, ask: () => { asked++; return new Promise((r) => { free = r; }); }, hide() {}, quit() {} }); const one = c(); await tick(); await c(); assert.strictEqual(asked, 1); free(null); await one; fs.rmSync(d, { recursive: true }); // one question at a time
+  },
+  async 'background: knows when a desktop cannot show the icon'() {
+    const on = (map) => BG.hasTray({ platform: 'linux', exec: async (c) => map[c] || { ok: false, out: '' } }); assert(await on({ gdbus: { ok: true, out: '(<true>,)\n' } })); assert(!(await on({ gdbus: { ok: true, out: '(<false>,)\n' } }))); assert(!(await on({}))); assert(await on({ busctl: { ok: true, out: 'b true\n' } })); assert(await BG.hasTray({ platform: 'win32', exec: () => assert.fail('no need to look') }));
+  },
+  async 'background: sign-in start on Windows uses only the person\'s own list'() {
+    const exe = 'C:\\Program Files\\HomeGuard\\HomeGuard.exe'; const r = {}; const calls = [];
+    const exec = async (c, [verb, key, , name, ...x]) => { calls.push(key); const k = `${key.split('\\').slice(-2).join('\\')}:${name}`; if (verb === 'add') { assert.strictEqual(x[1], 'REG_SZ'); r[k] = `    ${name}    REG_SZ    ${x[3]}`; return { ok: true, out: '' }; } if (verb === 'delete') { const had = k in r; delete r[k]; return { ok: had, out: '' }; } return { ok: k in r, out: r[k] || '' }; };
+    const l = BG.createLogin({ platform: 'win32', exe, exec }); assert(!(await l.on())); await l.set(true); assert(await l.on()); assert.strictEqual(r['CurrentVersion\\Run:HomeGuard'].trim().split(/\s{4}/)[2], `"${exe}" --background`);
+    r['StartupApproved\\Run:HomeGuard'] = '    HomeGuard    REG_BINARY    0300000040A1'; assert(!(await l.on())); await l.set(true); assert(await l.on()); // turned off in Task Manager, then on again here
+    await l.set(false); assert(!(await l.on())); assert.deepStrictEqual(r, {}); assert(calls.every((k) => k.startsWith('HKCU\\'))); await assert.rejects(BG.createLogin({ platform: 'win32', exe, exec: async () => ({ ok: false, out: '' }) }).set(true), /did not accept/);
+    const nsh = fs.readFileSync(path.join(__dirname, '../build/installer.nsh'), 'utf8'); assert(nsh.includes('CurrentVersion\\Run" "HomeGuard"') && nsh.includes('StartupApproved\\Run" "HomeGuard"')); // the uninstaller removes the same names
+  },
+  async 'background: sign-in start on Linux and Mac'() {
+    const d = temp(); const l = BG.createLogin({ platform: 'linux', exe: '/opt/My $Apps/100%/HomeGuard.AppImage', config: d }); const f = path.join(d, 'autostart', 'homeguard.desktop'); assert(!(await l.on())); await l.set(true); assert(await l.on()); const t = fs.readFileSync(f, 'utf8');
+    assert(t.includes('Exec="/opt/My \\\\$Apps/100%%/HomeGuard.AppImage" --background\n') && t.includes('TryExec=/opt/My $Apps/100%/HomeGuard.AppImage\n')); fs.appendFileSync(f, 'Hidden=true\n'); assert(!(await l.on())); await l.set(false); assert(!fs.existsSync(f)); fs.rmSync(d, { recursive: true });
+    let open = false; const m = BG.createLogin({ platform: 'darwin', exe: '/x', app: { getLoginItemSettings: () => ({ openAtLogin: open }), setLoginItemSettings: (s) => { open = s.openAtLogin; } } }); await m.set(true); assert(await m.on()); await m.set(false); assert(!(await m.on()));
+  },
+  'background: status line, icons, and no other way out of the window'() {
+    assert.strictEqual(BG.statusText({ monitoring: true, detection: 'on', alerts: 2 }), 'Monitoring on, detection on, 2 high or medium alerts'); assert.strictEqual(BG.statusText({ monitoring: false, detection: 'off', alerts: 0 }), 'Monitoring off, detection off, no high or medium alerts'); assert.match(BG.statusText({ alerts: 1 }), /1 high or medium alert$/);
+    for (const f of ['tray.ico', 'tray.png', 'trayTemplate.png', 'trayTemplate@2x.png']) assert(fs.statSync(path.join(__dirname, '../app/tray', f)).size > 200, f);
+    for (const f of ['dashboard', 'ids', 'home']) { const t = fs.readFileSync(path.join(__dirname, `../app/${f}.js`), 'utf8'); assert(/hidden \|\| document\.hidden\) return/.test(t) && /visibilitychange', refresh/.test(t), f); } // idle while hidden, fresh when shown
+  },
+  async 'ids: stopping ends a Suricata that ignores the first request'() { if (process.platform === 'win32') return; const p = require('child_process').spawn('sh', ['-c', 'trap "" TERM; echo up; while :; do sleep 0.2; done'], { stdio: ['ignore', 'pipe', 'ignore'] }); await new Promise((r) => p.stdout.once('data', r)); const end = new Promise((r) => p.once('exit', (_c, s) => r(s))); IDS.endProcess(p, 300); assert.strictEqual(await end, 'SIGKILL'); },
+});
 process.exitCode = 1; // stays 1 unless the DONE line is reached
 (async () => { let bad = 0; for (const [n, f] of Object.entries(tests)) { try { await f(); console.log('PASS', n); } catch (e) { bad++; console.log('FAIL', n, e.stack); } } console.log(`DONE ${Object.keys(tests).length} tests, ${bad} failed`); process.exit(bad ? 1 : 0); })();

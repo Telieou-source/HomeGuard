@@ -161,6 +161,7 @@ function createMonitor({ source = process.platform === 'win32' ? windowsSource :
   return {
     start() { if (stop) return; error = null; m.prev = null; stop = source((s) => { error = null; m.ingest(s); }, (e, dead) => { error = e; if (dead) stop = null; }); },
     stop() { if (stop) { stop(); stop = null; } },
+    get running() { return !!stop; },
     clear() { m = new Monitor(); },
     learn(ip, name) { m.hosts.set(ip, name); if (m.hosts.size > 5000) m.hosts.delete(m.hosts.keys().next().value); },
     who: (port, remote) => m.who(port, remote),

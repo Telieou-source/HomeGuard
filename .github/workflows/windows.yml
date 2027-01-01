@@ -1,0 +1,46 @@
+# Builds the Windows app on GitHub's own Windows machines, then installs, updates, uses and uninstalls it there (tests/windows.ps1).
+# Started by hand: Actions > Windows check > Run workflow. It uses no secrets and publishes nothing.
+name: Windows check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: link/go.mod
+          cache: false
+      - run: npm ci
+      - run: npm test
+      - name: Tests with the Windows scripts
+        run: $env:PWSH = (Get-Command pwsh).Source; npm test
+      - run: bash link/build.sh
+      - run: npx electron-builder --win --publish never
+      - name: The version to update from
+        run: |
+          Invoke-WebRequest https://github.com/Telieou-source/HomeGuard/releases/download/v0.10.3/HomeGuard-0.10.3-win-x64.exe -OutFile old.exe
+          Invoke-WebRequest https://github.com/Telieou-source/HomeGuard/releases/download/v0.10.3/SHA256SUMS.txt -OutFile old.txt
+          if (-not (Select-String -Path old.txt -Pattern (Get-FileHash old.exe).Hash -Quiet)) { throw 'The download does not match its checksum.' }
+      - name: Install, update, use, uninstall
+        run: |
+          mkdir pictures | Out-Null
+          ./tests/windows.ps1 -Old (Resolve-Path old.exe) -New (Resolve-Path dist/HomeGuard-*-win-x64.exe) -Pictures pictures
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 7

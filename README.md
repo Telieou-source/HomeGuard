@@ -9,7 +9,7 @@ device in the house with a small sensor. Windows, macOS and Linux.
 *All screenshots show simulated data.*
 
 **Contents:** [Quick start](#quick-start) · [What it does](#what-it-does) · [Intrusion detection](#intrusion-detection) ·
-[Whole-home monitoring](#whole-home-monitoring) · [Tuning alerts](#tuning-alerts) · [Export](#export) · [Phones](#phones-iphone-ipad-android) · [Claude](#claude-optional) · [Privacy](#privacy) · [Limits](#limits) ·
+[Whole-home monitoring](#whole-home-monitoring) · [Tuning alerts](#tuning-alerts) · [Export](#export) · [Phones](#phones-iphone-ipad-android) · [Running in the background](#running-in-the-background) · [Claude](#claude-optional) · [Privacy](#privacy) · [Limits](#limits) ·
 [Troubleshooting](#troubleshooting) · [Build](#build-from-source) · [Status](#status)
 
 ## Quick start
@@ -45,6 +45,7 @@ Then open HomeGuard and:
 - **Copy or ask an AI about alerts:** every alert has **Copy** and **Ask AI**. You see the exact text first, with home addresses, device
   names and computer names hidden, and paste it into Claude or any other AI yourself. The app sends nothing.
 - **What changed:** save a state you are happy with and see later what is new.
+- **Works without its window:** HomeGuard can stay in the background as a small icon. See [Running in the background](#running-in-the-background).
 - **Fixes (Windows only):** a fixed list, such as turning on the firewall or stopping a startup program. Each opens a Windows box with
   the exact change, and No is the default. Startup, scheduled-task and IP-block changes can be undone.
 
@@ -65,7 +66,7 @@ does not block. Setup is on the app's **Intrusion detection** page.
 
 - **Windows:** install [Npcap](https://npcap.com) with its default options and [Suricata](https://suricata.io/download/), press
   **Get rules**, then **Start detection**. Npcap may not be bundled with HomeGuard; its free license covers up to 5 computers.
-  Detection runs only while HomeGuard is open.
+  Detection runs while HomeGuard is running, with or without its window.
 - **macOS, Linux:** run Suricata as a service. HomeGuard reads its `eve.json`.
 - Press **Test detection** (when HomeGuard runs Suricata itself) to see a harmless test alert.
 
@@ -98,7 +99,7 @@ it a copy of everything:
 2. If the router has built-in Wi-Fi, turn that off and use a separate access point, or wireless devices will be missed.
 3. On the sensor:
    ```
-   sudo apt install ./homeguard-sensor-0.10.3-all.deb
+   sudo apt install ./homeguard-sensor-0.10.4-all.deb
    sudo homeguard-sensor setup     # choose the mirror port, get the pairing code
    sudo homeguard-sensor status    # does it see more than one device?
    ```
@@ -132,6 +133,20 @@ Press **Export…** at the top, choose what to include and the file type, and pi
   before you share it.
 - Alerts cover the time since monitoring started or was cleared. Live connections are left out unless you choose them.
 
+## Running in the background
+
+The first time you close the window, HomeGuard asks whether to keep running or quit, and remembers your answer. Change it under
+**Settings…** at the top.
+
+- In the background, everything that is on keeps working: monitoring, detection, the home network, the phone page and the link away from home.
+- It stays as an icon near the clock on Windows (perhaps behind the **^** arrow), in the menu bar on a Mac, and in the panel on Linux.
+  Click it, or start HomeGuard again, to open the window. Its menu, on a right click, shows what is on, counts the high and medium alerts, and has **Quit HomeGuard**.
+- Quitting stops everything HomeGuard started. There are no pop-up alerts, so look at the icon's menu or your phone now and then.
+- **Start HomeGuard when I sign in** is off until you turn it on under **Settings…**. HomeGuard then starts in the background. It needs no
+  administrator rights. **Start detection** still has to be pressed after each start. Uninstalling on Windows removes this setting.
+- Because the Windows app is unsigned, the security check then lists HomeGuard itself as an unsigned startup program.
+- Some Linux desktops, such as GNOME without an extension for it, have no place for the icon. There, closing the window quits HomeGuard.
+
 ## Phones (iPhone, iPad, Android)
 
 See your home network from a phone. On the computer, open **Home network > See it on your phone** and press **Add a phone**. Scan the square
@@ -147,7 +162,7 @@ change anything.
 Good to know:
 
 - Off until you turn it on, and answers only addresses inside your home, plus your own Tailscale network if you allow it. Each phone has its own key, which you can remove.
-- Works while the computer is on with HomeGuard open. Nothing goes through a cloud service unless you allow access from away. There are no
+- Works while the computer is on with HomeGuard running, also in the background. Nothing goes through a cloud service unless you allow access from away. There are no
   push notifications. When you install the Android app, Chrome asks Google to build it, which sends Google the app's name,
   icon and home address, but no key and none of your data.
 - The first time, the browser warns that the connection is not private, because the computer makes its own certificate. Continue only for
@@ -171,7 +186,7 @@ Good to know:
 
 - Off by default. The link passes on the phone page and nothing else on your computer, and each phone still needs its own key.
 - Anyone you share your Tailscale network with can reach the page but sees nothing without a code.
-- The computer must be on and awake, with HomeGuard open. Tailscale asks for a new sign-in from time to time, normally every 180 days.
+- The computer must be on and awake, with HomeGuard running. Tailscale asks for a new sign-in from time to time, normally every 180 days.
 - Tailscale is a separate company with its own account, terms and privacy policy. It sees your devices' names and addresses, not the
   page. The link's activity logs are turned off. Its saved keys are encrypted, like
   HomeGuard's other keys. The system's own secret store protects them. A Linux system without one (no keyring) cannot do that, so there
@@ -196,7 +211,7 @@ for a fix, but only your click on the computer makes it happen.
 - The phone page is for phones you add yourself, and shows them the same alerts as the Dashboard.
 - Linked computers and sensors send alerts, program names and totals, not lists of visited sites. An alert can name a site.
 - Live history stays in memory. The saved state, device list, links and fix log stay in your user profile. Suricata's log is deleted
-  when detection stops or the next time the app opens.
+  when detection stops or the next time HomeGuard starts.
 
 ## Limits
 
@@ -219,7 +234,8 @@ for a fix, but only your click on the computer makes it happen.
 | A link stopped working | The other computer's address may have changed. Reserve it in the router and link again |
 | The phone cannot open the page away from home | Check that Tailscale is connected on the phone and that HomeGuard says **Away from home: on** |
 | The phone cannot open the page | Use the home Wi-Fi, not mobile data or a guest network, and allow HomeGuard on private networks in the firewall |
-| It worked before on a network that Windows calls public | The Windows installer lets other devices reach HomeGuard on private networks only. Set your home network to **Private** in Windows settings |
+| It worked before on a network that Windows calls public | The Windows installer lets other devices reach HomeGuard on private networks only, and nothing reach its private link directly, which needs no way in. Set your home network to **Private** in Windows settings |
+| HomeGuard closed but is still running | It is in the background. Click its icon, or choose **Quit HomeGuard** in the icon's menu |
 | The sensor sees only one device | Check the switch's mirror setting, and that Wi-Fi goes through the switch |
 | The sensor is not running | `journalctl -u homeguard-sensor` |
 
@@ -245,20 +261,21 @@ sh sensor/build-deb.sh     # sensor package (needs dpkg-deb)
 | `link/` | The private link for access from away (Go) |
 | `build/` | Installer steps: Windows firewall, Mac signature ([how signing works](build/mac-signing.md)) |
 | `sensor/` | The network sensor |
-| `tests/` | Synthetic tests |
+| `tests/` | Synthetic tests, and an install test for throwaway Windows machines |
 
 ## Status
 
-Version 0.10.3, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
+Version 0.10.4, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
 
 | Part | Tried on |
 |---|---|
-| Security check and dashboard | Windows; Linux in a test machine |
+| Security check and dashboard | Windows; Linux in a test machine, not yet on a real desktop |
+| Running in the background | Linux in a test machine; not yet on Windows or a Mac |
 | Intrusion detection | Windows with Suricata 8.0.9; Linux with Suricata 7.0.3 |
 | Home network, linking, sensor | A simulated network on Linux; not yet on a real switch or Raspberry Pi |
-| Phone page | Simulated phone sizes in a browser; not yet on a real iPhone or Android phone |
-| Link away from home | Linux, over a real encrypted link to a stand-in server; Windows up to Tailscale's sign-in page; not yet with a real Tailscale account |
-| Export | Linux; on Windows the files it makes, not yet the save window |
+| Phone page | A real iPhone; not yet a real Android phone |
+| Link away from home | Windows with a real Tailscale account and a real iPhone, also on mobile data with Wi-Fi off; not yet with an Android phone |
+| Export | Windows, with all three file types and the save window; Linux |
 | macOS version | Signed and checked by Apple; opens on an Apple chip, not yet used beyond that |
 
 ## Credits

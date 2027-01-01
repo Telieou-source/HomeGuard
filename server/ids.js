@@ -1,6 +1,6 @@
 'use strict';
 // Intrusion detection with Suricata (https://suricata.io), which the person installs separately.
-// HomeGuard writes its own small Suricata configuration, runs it while the app is open, and reads its event log.
+// HomeGuard writes its own small Suricata configuration, runs it while the app is running, and reads its event log.
 // Detection only: nothing is blocked. Packet contents are never written to disk.
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
@@ -200,6 +200,15 @@ function follow(file, fromEnd, onLine) {
   return read;
 }
 
+// Adds the program behind alerts about this computer (HomeGuard sends the test lookup itself), and what marking an alert as expected would cover.
+const describe = (ev, who) => ev.list().map((s) => {
+  if (s.fresh && s.sid !== 9000001) { const p = who(s.port, s.remote); if (p) { s.program = p; if (p.sure) s.fresh = false; } }
+  const { rule, site, device, deviceName, port, remote, fresh, program: p, ...a } = s;
+  return { ...a, device: deviceName, program: s.sid === 9000001 ? (device === 'self' ? 'HomeGuard' : '') : p ? (p.sure ? `${p.name}${p.signer ? `, signed by ${p.signer}` : p.unsigned ? ', unsigned' : ''}` : `probably ${p.name} (it used the same address)`) : '', tune: s.sid === 9000001 ? null : { kind: 'ids', rule, device, deviceName, site } };
+});
+// Asks a program to end, and ends it if it does not.
+const endProcess = (p, wait = 3000) => { p.kill(); setTimeout(() => { if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL'); }, wait).unref(); };
+
 function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who = () => null, deviceOf, tune = null, device = null, canCapture = WIN || process.getuid() === 0, flows = false, names = true } = {}) {
   const dir = path.join(dataDir, 'ids'); const F = (n) => path.join(dir, n); const LOG = F('eve.json');
   const info = { exe: null, version: null }; const fresh = () => new Events(onName, { names, isHome, deviceOf }); let ev; let state = 'off'; let message = ''; let child = null; let timer = null; let chosen = ''; let note = ''; let started = null; let tail = []; let updating = false; let stopping = null; let run = 0;
@@ -212,12 +221,7 @@ function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who =
   const own = new net.BlockList(); for (const p of v6()) own.addSubnet(p, 64, 'ipv6');
   const isHome = (a) => isLan(a) || (net.isIPv6(a || '') && own.check(a, 'ipv6'));
   ev = fresh();
-  // Adds the program behind alerts about this computer, and what marking an alert as expected would cover.
-  const listed = () => ev.list().map((s) => {
-    if (s.fresh) { const p = who(s.port, s.remote); if (p) { s.program = p; if (p.sure) s.fresh = false; } }
-    const { rule, site, device, deviceName, port, remote, fresh, program: p, ...a } = s;
-    return { ...a, device: deviceName, program: p ? (p.sure ? `${p.name}${p.signer ? `, signed by ${p.signer}` : p.unsigned ? ', unsigned' : ''}` : `probably ${p.name} (it used the same address)`) : '', tune: s.sid === 9000001 ? null : { kind: 'ids', rule, device, deviceName, site } };
-  });
+  const listed = () => describe(ev, who);
   const endTimer = () => { clearInterval(timer); timer = null; };
 
   // If HomeGuard was killed while detection ran, end the Suricata it left behind (and only that one).
@@ -266,7 +270,7 @@ function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who =
       timer = setInterval(() => { if (read() > MAX_LOG) { const keep = ev; stop(); start().then(() => { ev = keep; }); } }, 2000);
     } catch (e) { if (!gone()) { state = 'off'; message = e.message; } }
   }
-  function stop() { run++; endTimer(); const p = child; child = null; state = 'off'; note = ''; if (p) p.kill(); }
+  function stop() { run++; endTimer(); const p = child; child = null; state = 'off'; note = ''; if (p) endProcess(p); }
   async function update() {
     if (updating) return; updating = true; message = '';
     try {
@@ -281,7 +285,7 @@ function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who =
   }
   endLeftover().then(() => { if (!child) clean(); }); // after a crash or a normal close
   return {
-    start() { start(); }, stop, update() { update(); }, startAndWait: start, updateAndWait: update,
+    start() { start(); }, stop, get state() { return state; }, stopped: () => stopping || Promise.resolve(), update() { update(); }, startAndWait: start, updateAndWait: update,
     choose(a) { chosen = String((a && a.address) || ''); },
     clear() { ev = fresh(); },
     // One ordinary DNS lookup of a made-up name; a built-in rule looks for it.
@@ -293,4 +297,4 @@ function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who =
     },
   };
 }
-module.exports = { createIds, Events, readTar, joinRules, config, follow, LINKS, TEST_NAME };
+module.exports = { createIds, describe, endProcess, Events, readTar, joinRules, config, follow, LINKS, TEST_NAME };

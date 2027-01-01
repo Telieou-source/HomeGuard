@@ -2,7 +2,7 @@
 // The Export window. The file itself is made in server/export.js and saved where the person chooses.
 (() => {
   const dlg = $('export'); const msg = (t) => { $('exMsg').textContent = t || ''; };
-  $('exportOpen').onclick = () => { msg(''); $('exShow').hidden = true; $('exHide').checked = true; dlg.showModal(); };
+  $('exportOpen').onclick = () => { msg(''); $('exShow').hidden = true; $('exHide').checked = true; $('exParts').querySelector('[value=connections]').checked = false; dlg.showModal(); };
   $('exClose').onclick = () => dlg.close();
   $('exForm').onsubmit = async (e) => {
     e.preventDefault(); msg(''); $('exShow').hidden = true; $('exSave').disabled = true;
