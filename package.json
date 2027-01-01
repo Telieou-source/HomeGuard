@@ -1,7 +1,7 @@
 {
   "name": "homeguard",
   "productName": "HomeGuard",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Security check for your own computer",
   "author": "Telieou-source",
   "license": "MIT",
@@ -97,7 +97,8 @@
         "from": "link/LICENSES.txt",
         "to": "link/LICENSES.txt"
       }
-    ]
+    ],
+    "afterPack": "build/after-pack.js"
   },
   "homepage": "https://github.com/Telieou-source/HomeGuard"
 }

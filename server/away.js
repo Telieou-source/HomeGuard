@@ -12,7 +12,7 @@ const text = (x, n = 100) => String(x || '').replace(/[\u0000-\u001f\u007f-\u009
 function createAway({ dir, bin, port, name = 'homeguard', control = '', seal = (x) => x, unseal = (x) => x, spawn = run, onAddress = () => {}, onLogin = () => {}, wait = 5000 }) {
   const FILE = path.join(dir, 'away.json'); const KEYS = path.join(dir, 'link'); let on = false; let key = null; let proc = null; let timer = null; let st = { state: 'Off' }; let asked = false; let ending = null;
   try { const o = JSON.parse(fs.readFileSync(FILE, 'utf8')); on = !!o.on; if (o.key) key = unseal(o.key); } catch { /* never turned on, or the key cannot be opened: a new one means signing in again */ }
-  const save = () => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(FILE, JSON.stringify({ on, key: key && seal(key) }), { mode: 0o600 }); };
+  const save = () => { fs.mkdirSync(dir, { recursive: true }); fs.rmSync(`${FILE}.tmp`, { force: true }); fs.writeFileSync(`${FILE}.tmp`, JSON.stringify({ on, key: key && seal(key) }), { mode: 0o600 }); fs.renameSync(`${FILE}.tmp`, FILE); }; // a new file, since an old one would keep its looser permissions
   // The helper's saved Tailscale keys are encrypted with this one, which the system's secret store protects like HomeGuard's other keys.
   const keyNow = () => { if (!key) { key = crypto.randomBytes(32).toString('base64'); save(); } return key; };
   const good = (u) => typeof u === 'string' && (LOGIN.test(u) || (!!control && u.startsWith(`${control}/`))) ? u : null; // only Tailscale's own sign-in page is ever opened

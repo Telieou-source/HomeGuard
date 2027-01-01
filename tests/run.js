@@ -154,6 +154,28 @@ Object.assign(tests, {
     const c = LK.clean({ alerts: [{ severity: 'info', title: 'a', tune: { kind: 'ids', rule: '1:1', device: 'self', extra: 'x' } }, { severity: 'info', title: 'b', tune: { kind: 'evil', rule: 'x', device: 'y' } }] }); assert(!('extra' in c.alerts[0].tune)); assert.strictEqual(c.alerts[1].tune, null);
   },
 });
+const EX = require('../server/export.js');
+const shownNow = () => ({ monitor: { started: 1, alerts: [{ severity: 'high', title: 'IDS: <img src=x onerror=alert(1)>', detail: 'From 192.168.1.5:5 to 9.9.9.9 ("a", b)', about: 'Serious.', first: 1e12, last: 2e12, count: 3 }], expected: { items: [{ severity: 'info', title: '=HYPERLINK("http://x")', what: 'This rule', note: '-1+1', added: 1e12, until: null, seen: 41, last: 2e12 }] }, live: [{ process: 'steam', remote: '9.9.9.9', host: 'bank.example', port: 443, scope: 'internet', first: 1e12 }] }, home: { own6: [], devices: [{ mac: 'aa:bb:cc:dd:ee:01', ip: '192.168.1.5', title: 'Kid PC', label: 'Kid PC', known: true, online: true, first: 1e12, last: 2e12 }], links: [], traffic: [] }, check: { checkedAt: '2027-01-01T00:00:00Z', findings: [{ severity: 'low', title: 'F', evidence: 'C:\\Users\\bob\\x.exe', advice: 'Do it.' }] }, computer: 'TOWER', version: '1', at: 2e12 });
+Object.assign(tests, {
+  'export: every format, private details hidden unless asked'() {
+    const parts = ['alerts', 'expected', 'findings', 'devices']; const make = (format, x = {}) => EX.build({ ...shownNow(), format, parts, ...x });
+    for (const f of ['html', 'csv', 'jsonl']) { const r = make(f); assert.strictEqual(r.count, 4); assert(!/192\.168|Kid PC|aa:bb|bob|TOWER/.test(r.text), f); assert(/192\.168\.1\.5/.test(make(f, { hide: false }).text)); assert(!r.text.includes('bank.example')); assert(make(f, { parts: ['connections'] }).text.includes('bank.example')); }
+    assert.throws(() => make('exe'), /file type/); assert.throws(() => make('__proto__'), /file type/); assert.throws(() => make('csv', { parts: ['x'] }), /at least one/); assert(/No security check was run/.test(make('html', { check: null }).text));
+  },
+  'export: names cannot run as code, formulas or extra records'() {
+    const h = EX.build({ ...shownNow(), format: 'html', parts: ['alerts'] }).text; assert(!/<img|<script/i.test(h) && h.includes('&#60;img')); assert(/default-src 'none'/.test(h));
+    const c = EX.build({ ...shownNow(), format: 'csv', parts: ['expected', 'alerts'] }).text; assert(c.includes(`"'=HYPERLINK(""http://x"")"`) && c.includes(`"'-1+1"`)); assert(!/(^|,|\n)"?[=+\-@]/m.test(c)); assert.strictEqual(c.trim().split('\r\n').length, 3);
+    const s = shownNow(); s.monitor.alerts[0].title = 'a\n{"x":1}\u2028b'; const l = EX.build({ ...s, format: 'jsonl', parts: ['alerts'] }).text.trim().split('\n'); assert.strictEqual(l.length, 1); const o = JSON.parse(l[0]); assert.strictEqual(o.source, 'HomeGuard'); assert.strictEqual(o.time, new Date(2e12).toISOString()); assert.strictEqual(o.count, 3);
+  },
+});
+if (process.env.PWSH) tests['installer: firewall rules for every starting point'] = () => {
+  const run = (r) => { const x = require('child_process').spawnSync(process.env.PWSH, ['-NoProfile', '-File', path.join(__dirname, 'mock-firewall.ps1'), path.join(__dirname, '..', 'server', 'firewall.ps1'), r], { encoding: 'utf8' }); assert.strictEqual(x.status, 0, x.stderr); return x.stdout.trim(); };
+  const ok = 'Allow/Private/TCP47800+47801';
+  assert.strictEqual(run(''), ok); assert.strictEqual(run('Block/Public'), `Block/Public/TCP;${ok}`); assert.strictEqual(run('Block/Private'), 'Block/Private/TCP'); assert.strictEqual(run('Block/Any'), 'Block/Any/TCP'); // a choice to block stays
+  assert.strictEqual(run('Allow/Private;Allow/Private/UDP;Block/Public;Block/Public/UDP'), 'Allow/Private/TCP;Allow/Private/UDP;Block/Public/TCP;Block/Public/UDP'); // Windows' own pair is left alone
+  assert.strictEqual(run('Allow/Private;Block/Private'), 'Allow/Private/TCP;Block/Public/TCP'); // repairs what 0.10.1 did
+  assert.strictEqual(run('Allow/Private, Public'), 'Allow/Private/TCP'); assert.strictEqual(run('Allow/Public;Block/Private'), 'Allow/Private/TCP;Block/Public/TCP'); assert.strictEqual(run('Allow/Any/TCP/D:\\other.exe'), `Allow/Any/TCP;${ok}`); // another program's rule is not touched
+};
 const PH = require('../server/phone.js');
 Object.assign(tests, {
   async 'phone: certificate is good for home addresses only'() {
@@ -192,7 +214,7 @@ Object.assign(tests, {
     p.say({ state: 'Running', ip: '8.8.8.8' }); await tick(); assert.strictEqual(a.address(), null); p.say({ state: 'Running', ip: '100.101.2.3', user: 'me\u202e@x', phones: ['Pixel'] }); await tick(); assert.strictEqual(a.address(), '100.101.2.3'); assert.deepStrictEqual(got, ['100.101.2.3']); assert.strictEqual(a.read().user, 'me@x');
     p.emit('exit'); assert.strictEqual(a.address(), null); await tick(); assert.strictEqual(made.length, 2); await a.stop(); a = make(); a.start(); assert.strictEqual(made.length, 3); // restarts after a crash and after HomeGuard restarts
     const keys = made.map((x) => x.said.split('\n')[0]); assert.strictEqual(Buffer.from(keys[0], 'base64').length, 32); assert(keys.every((k) => k === keys[0])); // one key, kept over restarts
-    await a.signout(); assert.match(made[2].said, /\nlogout\n/); assert(!fs.readFileSync(path.join(d, 'away.json'), 'utf8').includes(keys[0])); await tick(); assert.strictEqual(made.length, 3); assert(!make().on); a = make('/no/such/file'); a.connect(); assert.strictEqual(a.read().state, 'Missing'); await a.off(); fs.rmSync(d, { recursive: true });
+    await a.signout(); assert.match(made[2].said, /\nlogout\n/); assert(!fs.readFileSync(path.join(d, 'away.json'), 'utf8').includes(keys[0])); if (process.platform !== 'win32') assert.strictEqual(fs.statSync(path.join(d, 'away.json')).mode & 0o777, 0o600); await tick(); assert.strictEqual(made.length, 3); assert(!make().on); a = make('/no/such/file'); a.connect(); assert.strictEqual(a.read().state, 'Missing'); await a.off(); fs.rmSync(d, { recursive: true });
   },
   async 'away: the key to the saved link is sealed, and older settings still work'() {
     const { createAway } = require('../server/away.js'); const { EventEmitter } = require('events'); const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hg-')); const F = path.join(d, 'away.json'); const said = [];
@@ -247,7 +269,7 @@ Object.assign(tests, {
   'share text: dashes, local names, other accounts, and a device called home'() {
     let h = ST.hider(['home', 'my-nas', 'Kid PC'], []); const same = (a, b) => assert.strictEqual(h(a), b);
     same('AA-BB-CC-00-11-22 aa:bb:cc:00:11:22', '[hardware address 1] [hardware address 1]'); same('printer.local, my-nas.lan:80 and my-nas at home', '[home name 1], [home name 2]:80 and [home name 3] at [home name 4]'); same('home 192.168.1.5', '[home name 4] [home address 1]');
-    h = ST.hider([], []); same('C:\\Users\\Mary Ann\\AppData\\x.exe', 'C:\\Users\\[account name 1]\\AppData\\x.exe'); same('/home/mary/x c:/users/bob', '/home/[account name 2]/x c:/users/[account name 3]');
+    h = ST.hider(['tv'], []); same('tv and tvs', '[home name 1] and tvs'); h = ST.hider([], []); same('C:\\Users\\Mary Ann\\AppData\\x.exe', 'C:\\Users\\[account name 1]\\AppData\\x.exe'); same('/home/mary/x c:/users/bob', '/home/[account name 2]/x c:/users/[account name 3]');
     for (const x of ['C:\\Users\\Public\\x.exe', 'C:\\Users\\<you>\\x', 'https://example.com/home/news', 'settings.local.json', 'local.example.com', '2026-12-31', '01-02-03-04-05-06-07', '23.54.76.13']) same(x, x);
     same('a\ue000b', 'ab'); // the characters used inside cannot be planted
   },

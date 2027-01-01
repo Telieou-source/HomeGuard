@@ -9,7 +9,7 @@ device in the house with a small sensor. Windows, macOS and Linux.
 *All screenshots show simulated data.*
 
 **Contents:** [Quick start](#quick-start) · [What it does](#what-it-does) · [Intrusion detection](#intrusion-detection) ·
-[Whole-home monitoring](#whole-home-monitoring) · [Tuning alerts](#tuning-alerts) · [Phones](#phones-iphone-ipad-android) · [Claude](#claude-optional) · [Privacy](#privacy) · [Limits](#limits) ·
+[Whole-home monitoring](#whole-home-monitoring) · [Tuning alerts](#tuning-alerts) · [Export](#export) · [Phones](#phones-iphone-ipad-android) · [Claude](#claude-optional) · [Privacy](#privacy) · [Limits](#limits) ·
 [Troubleshooting](#troubleshooting) · [Build](#build-from-source) · [Status](#status)
 
 ## Quick start
@@ -40,6 +40,7 @@ Then open HomeGuard and:
 - **Live dashboard:** traffic, busiest programs, top destinations and ports, live connections, open ports, and alerts for unsigned
   programs online, unusual ports, new open ports, possible scans and regular check-ins.
 - **Tune alerts:** mark a harmless alert as **Expected** and it stops taking your attention. See [Tuning alerts](#tuning-alerts).
+- **Export:** save alerts, findings and devices as a report to read or print, a spreadsheet, or JSON for tools such as Splunk. See [Export](#export).
 - **Copy or ask an AI about alerts:** every alert has **Copy** and **Ask AI**. You see the exact text first, with home addresses, device
   names and computer names hidden, and paste it into Claude or any other AI yourself. The app sends nothing.
 - **What changed:** save a state you are happy with and see later what is new.
@@ -96,7 +97,7 @@ it a copy of everything:
 2. If the router has built-in Wi-Fi, turn that off and use a separate access point, or wireless devices will be missed.
 3. On the sensor:
    ```
-   sudo apt install ./homeguard-sensor-0.10.1-all.deb
+   sudo apt install ./homeguard-sensor-0.10.2-all.deb
    sudo homeguard-sensor setup     # choose the mirror port, get the pairing code
    sudo homeguard-sensor status    # does it see more than one device?
    ```
@@ -118,6 +119,17 @@ rule on this device for this site, this rule on this device, or this rule everyw
 Alerts also say in plain words what they mean and, for this computer, which program was behind the traffic when HomeGuard saw it. Very
 short connections can be missed. Workplace rules about games, chat and similar apps rank low. HomeGuard keeps up to 1,000 alert lines; when
 that is full, the least serious ones make room first.
+
+## Export
+
+Press **Export…** at the top, choose what to include and the file type, and pick where to save it. Nothing is sent anywhere.
+
+- **Report:** opens in any browser. Print it there to get a PDF.
+- **Spreadsheet (CSV):** one row per entry. Text that looks like a formula gets a `'` in front, so it cannot run.
+- **JSON:** one record per line, with a `time` field in UTC.
+- Home addresses, device names and account names are hidden unless you turn that off. Site and program names are not, so read the file
+  before you share it.
+- Alerts cover the time since monitoring started or was cleared. Live connections are left out unless you choose them.
 
 ## Phones (iPhone, iPad, Android)
 
@@ -160,7 +172,9 @@ Good to know:
 - Anyone you share your Tailscale network with can reach the page but sees nothing without a code.
 - The computer must be on and awake, with HomeGuard open. Tailscale asks for a new sign-in from time to time, normally every 180 days.
 - Tailscale is a separate company with its own account, terms and privacy policy. It sees your devices' names and addresses, not the
-  page. The link's activity logs are turned off. Its saved keys are encrypted, like HomeGuard's other keys. **Sign out** removes this computer from your network there.
+  page. The link's activity logs are turned off. Its saved keys are encrypted, like
+  HomeGuard's other keys. The system's own secret store protects them. A Linux system without one (no keyring) cannot do that, so there
+  the keys are kept only by file permissions. **Sign out** removes this computer from your network there.
 - If the Tailscale app is already connected on the computer, HomeGuard uses that instead.
 - **Never forward HomeGuard's port on your router.**
 - **From 0.9.0 or 0.10.0:** the saved link keys are encrypted the first time the link starts again. You stay signed in.
@@ -204,7 +218,7 @@ for a fix, but only your click on the computer makes it happen.
 | A link stopped working | The other computer's address may have changed. Reserve it in the router and link again |
 | The phone cannot open the page away from home | Check that Tailscale is connected on the phone and that HomeGuard says **Away from home: on** |
 | The phone cannot open the page | Use the home Wi-Fi, not mobile data or a guest network, and allow HomeGuard on private networks in the firewall |
-| It worked before on a network that Windows calls public | The Windows installer limits HomeGuard's firewall rule to private networks. Set your home network to **Private** in Windows settings |
+| It worked before on a network that Windows calls public | The Windows installer lets other devices reach HomeGuard on private networks only. Set your home network to **Private** in Windows settings |
 | The sensor sees only one device | Check the switch's mirror setting, and that Wi-Fi goes through the switch |
 | The sensor is not running | `journalctl -u homeguard-sensor` |
 
@@ -219,7 +233,7 @@ npm install
 npm start                  # run it
 npm test                   # synthetic tests; set PWSH to a PowerShell 7 path to include the Windows scripts
 npm run link               # private link for access from away (needs Go)
-npm run dist               # installers for this system, in dist/
+npm run dist               # installers for this system, in dist/ (Mac apps built elsewhere also need rcodesign)
 sh sensor/build-deb.sh     # sensor package (needs dpkg-deb)
 ```
 
@@ -228,13 +242,13 @@ sh sensor/build-deb.sh     # sensor package (needs dpkg-deb)
 | `app/` | The window |
 | `server/` | Checks, rules, monitor, Suricata, linking, and the Claude connector |
 | `link/` | The private link for access from away (Go) |
-| `build/` | Windows installer step for the firewall |
+| `build/` | Installer steps: Windows firewall, Mac signature |
 | `sensor/` | The network sensor |
 | `tests/` | Synthetic tests |
 
 ## Status
 
-Version 0.10.1, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
+Version 0.10.2, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
 
 | Part | Tried on |
 |---|---|

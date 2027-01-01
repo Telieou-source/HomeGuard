@@ -10,7 +10,7 @@
     // While the text is being read, a stand-in is one private-use character, so later steps and device names like "home" cannot match inside it.
     const seen = new Map(); const made = []; const BASE = 0xe000; const ROOM = 6400;
     const mark = (v, kind) => { const k = v.toLowerCase(); if (!seen.has(k)) { if (made.length >= ROOM) return `(${kind})`; seen.set(k, String.fromCharCode(BASE + made.length)); made.push(`[${kind} ${made.filter((x) => x.startsWith(`[${kind} `)).length + 1}]`); } return seen.get(k); };
-    const list = [...new Set((names || []).filter((n) => n && n.length > 2))].sort((a, b) => b.length - a.length);
+    const list = [...new Set((names || []).filter((n) => n && n.length > 1))].sort((a, b) => b.length - a.length);
     const person = (m, start, who) => (/^(?:public|default|default user|all users|shared|<you>)$/i.test(who) || /[\ue000-\uf8ff]/.test(who) ? m : start + mark(who, 'account name'));
     return (t) => {
       let s = String(t).replace(/[\ue000-\uf8ff]/g, '');

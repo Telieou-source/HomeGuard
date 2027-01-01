@@ -1,12 +1,8 @@
-; Windows Firewall: HomeGuard may be reached on private networks only. Windows' own question, answered with Allow, can open public ones too.
-; An existing rule keeps its choice (allow or block) and is narrowed to private. Without one, only the sharing and phone ports are allowed.
+; Windows Firewall: other devices may reach HomeGuard on private networks only. The rules are worked out in server/firewall.ps1.
+; The installer is a 32-bit program, so Sysnative is the way to the normal PowerShell. If this fails, Windows asks the person itself.
 !macro customInstall
-  nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall set rule name="HomeGuard" dir=in program="$INSTDIR\HomeGuard.exe" new profile=private'
+  nsExec::Exec '"$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\resources\app\server\firewall.ps1" -Program "$INSTDIR\HomeGuard.exe"'
   Pop $0
-  ${if} $0 != 0
-    nsExec::Exec '"$SYSDIR\netsh.exe" advfirewall firewall add rule name="HomeGuard" dir=in action=allow program="$INSTDIR\HomeGuard.exe" protocol=TCP localport=47800,47801 profile=private'
-    Pop $0
-  ${endif}
 !macroend
 
 !macro customUnInstall

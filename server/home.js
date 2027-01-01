@@ -118,7 +118,7 @@ function createHome({ dataDir, seal = (x) => x, unseal = (x) => x, name = os.hos
       const links = st.links.map((l) => { const e = live.get(l.id) || {}; const x = e.data || null; return { id: l.id, name: l.name, host: l.host, error: e.error || null, ok: e.ok || null, kind: x && x.kind, now: x && x.now, idsOn: !!x && x.idsOn, ids: x && x.ids, programs: x ? x.programs : [], alerts: x ? x.alerts.filter((a) => a.severity === 'high' || a.severity === 'medium').length : 0 }; });
       const traffic = st.links.flatMap((l) => { const x = (live.get(l.id) || {}).data; return x && x.kind === 'sensor' ? [{ sensor: l.name, on: x.idsOn, devices: x.devices.map((v) => { const d = byKey.get(v.mac) || v.ips.map((i) => byKey.get(i)).find(Boolean); return { ...v, title: d ? d.title : v.mac && maker(v.mac) ? `${maker(v.mac)} device` : 'Unknown device' }; }).sort((a, b) => b.down + b.up - a.down - a.up) }] : []; });
       const own6 = Object.values(os.networkInterfaces()).flat().filter((x) => x.family === 'IPv6' && !x.internal && /^[23]/.test(x.address)).map((x) => x.address);
-      return { own6, net: net && { cidr: net.cidr, gateway: net.gateway, big: net.size > 1024 }, home: atHome(), homeElsewhere: !!st.home && !atHome(), scanning, message, devices: devs, links, traffic, share: server && st.share ? link.makeCode(net ? net.address : '?', st.share.port, unseal(st.share.key)) : null };
+      return { self: name, own6, net: net && { cidr: net.cidr, gateway: net.gateway, big: net.size > 1024 }, home: atHome(), homeElsewhere: !!st.home && !atHome(), scanning, message, devices: devs, links, traffic, share: server && st.share ? link.makeCode(net ? net.address : '?', st.share.port, unseal(st.share.key)) : null };
     },
   };
   return api;

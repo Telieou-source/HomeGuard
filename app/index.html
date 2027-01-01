@@ -5,7 +5,7 @@
 <body>
 <header><div class="wrap">
   <div class="top"><div><h1>HomeGuard</h1><p id="sub" class="mut">Security settings not checked yet.</p></div>
-  <button id="check" class="main">Check this computer</button></div>
+  <div class="acts"><button id="exportOpen">Export…</button><button id="check" class="main">Check this computer</button></div></div>
   <nav role="tablist" id="tabs">
     <button role="tab" data-t="dashboard">Dashboard</button><button role="tab" data-t="home">Home network</button><button role="tab" data-t="ids">Intrusion detection</button><button role="tab" data-t="findings">Findings</button><button role="tab" data-t="changes">What changed</button><button role="tab" data-t="details">All details</button><button role="tab" data-t="fixes">Fixes</button>
   </nav></div></header>
@@ -62,6 +62,16 @@
   <textarea id="askText" readonly rows="16" aria-label="Text to copy"></textarea>
   <label class="chk"><input type="checkbox" id="askHide" checked> Hide home addresses, device names and computer names</label>
   <div class="bar"><span id="askDone" role="status"></span><span class="sp"></span><button id="askClose">Close</button><button id="askCopy">Copy</button><button id="askOpen" class="main">Copy and open Claude</button></div></dialog>
+<dialog id="export" aria-labelledby="exTitle"><h2 id="exTitle">Export</h2><p class="mut">Saves a file on this computer. Nothing is sent anywhere.</p>
+  <form id="exForm"><fieldset id="exParts"><legend>What to include</legend>
+    <label class="chk"><input type="checkbox" value="alerts" checked> Alerts</label><label class="chk"><input type="checkbox" value="expected" checked> Expected alerts (marked and hidden)</label>
+    <label class="chk"><input type="checkbox" value="findings" checked> Findings of the last security check</label><label class="chk"><input type="checkbox" value="devices" checked> Devices on the home network</label>
+    <label class="chk"><input type="checkbox" value="connections"> Live connections (shows which sites are in use)</label></fieldset>
+  <fieldset><legend>File type</legend>
+    <label class="chk"><input type="radio" name="format" value="html" checked> Report to read, print or save as PDF</label><label class="chk"><input type="radio" name="format" value="csv"> Spreadsheet (CSV)</label>
+    <label class="chk"><input type="radio" name="format" value="jsonl"> JSON, one record per line, for tools such as Splunk</label></fieldset>
+  <label class="chk"><input type="checkbox" id="exHide" checked> Hide home addresses, device names and account names</label>
+  <p id="exMsg" role="status"></p><div class="bar"><button type="button" id="exShow" hidden>Show the file</button><span class="sp"></span><button type="button" id="exClose">Close</button><button id="exSave" class="main">Save as…</button></div></form></dialog>
 <dialog id="tune" aria-labelledby="tuneTitle"><h2 id="tuneTitle">Mark as expected</h2><p id="tuneWhat"></p>
   <p class="mut">HomeGuard hides matching alerts but keeps counting them, and you can undo it under Alerts on the Dashboard. A more serious alert from the same rule is still shown.</p>
   <form id="tuneForm"><fieldset><legend>What is expected?</legend><div id="tuneScopes"></div></fieldset>
@@ -69,4 +79,4 @@
   <label>Why? (optional, for you) <input id="tuneNote" maxlength="200" autocomplete="off" placeholder="For example: Steam on my PC"></label>
   <label class="chk" id="tuneSureBox"><input type="checkbox" id="tuneSure"> I checked this serious alert and know what caused it</label>
   <p id="tuneMsg" class="medium" role="alert"></p><div class="bar"><span class="sp"></span><button type="button" id="tuneClose">Cancel</button><button class="main">Hide these</button></div></form></dialog>
-<script src="renderer.js"></script><script src="share-text.js"></script><script src="ask.js"></script><script src="tune.js"></script><script src="dashboard.js"></script><script src="ids.js"></script><script src="qrcode.js"></script><script src="home.js"></script></body></html>
+<script src="renderer.js"></script><script src="share-text.js"></script><script src="ask.js"></script><script src="export.js"></script><script src="tune.js"></script><script src="dashboard.js"></script><script src="ids.js"></script><script src="qrcode.js"></script><script src="home.js"></script></body></html>

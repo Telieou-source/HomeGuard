@@ -165,10 +165,10 @@ function createMonitor({ source = process.platform === 'win32' ? windowsSource :
     learn(ip, name) { m.hosts.set(ip, name); if (m.hosts.size > 5000) m.hosts.delete(m.hosts.keys().next().value); },
     who: (port, remote) => m.who(port, remote),
     own() { return redact(m.snapshot()); }, // without alerts from elsewhere
-    read() {
+    read(most = 100) {
       const s = m.snapshot(Infinity); const o = { high: 0, medium: 1, low: 2, info: 3 }; const all = [...s.alerts, ...extra()];
       const list = (tune ? tune.split(all) : all.map(({ tune: _, ...a }) => a)).sort((x, y) => o[x.severity] - o[y.severity] || y.last - x.last);
-      s.alerts = list.slice(0, 100); s.alertTotal = list.length; s.now.alerts = list.filter((a) => a.severity === 'high' || a.severity === 'medium').length; s.expected = tune ? tune.list() : { message: '', items: [] };
+      s.alerts = list.slice(0, most); s.alertTotal = list.length; s.now.alerts = list.filter((a) => a.severity === 'high' || a.severity === 'medium').length; s.expected = tune ? tune.list() : { message: '', items: [] };
       return { running: !!stop, error, ...redact(s) };
     },
   };

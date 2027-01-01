@@ -17,3 +17,5 @@ link/
 server/away.js
 server/tune.js
 build/
+server/export.js
+server/firewall.ps1

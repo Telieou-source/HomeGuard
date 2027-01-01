@@ -1,6 +1,7 @@
 'use strict';
 // HomeGuard desktop window. It shows one local page; the page can only call the few actions listed in ACTIONS.
-const { app, BrowserWindow, ipcMain, session, shell, safeStorage, clipboard, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, safeStorage, clipboard, dialog, Menu } = require('electron');
+const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { createCore, redactor, DATA } = require('../server/index.js');
@@ -10,6 +11,7 @@ const { createHome } = require('../server/home.js');
 const { createPhone, tailscale, PORT: PHONE_PORT } = require('../server/phone.js');
 const { createTune } = require('../server/tune.js');
 const { createAway } = require('../server/away.js');
+const EX = require('../server/export.js');
 
 const PAGE = path.join(__dirname, 'index.html');
 const PAGE_URL = pathToFileURL(PAGE).href;
@@ -30,6 +32,9 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
   app.whenReady().then(() => {
+    // Only this person's account may look into HomeGuard's folder. Windows already sees to that.
+    if (process.platform !== 'win32') try { fs.mkdirSync(DATA, { recursive: true }); fs.chmodSync(DATA, 0o700); for (const f of ['away.json']) if (fs.existsSync(path.join(DATA, f))) fs.chmodSync(path.join(DATA, f), 0o600); } catch { /* keep going */ }
+    let lastCheck = null; let lastFile = null;
     const core = createCore({ source: 'App', waitMs: 300000 });
     let monitor = null; let home = null; const tune = createTune({ dataDir: DATA });
     const ids = createIds({ dataDir: DATA, redact: redactor(null), onName: (ip, name) => monitor.learn(ip, name), tune, who: (port, ip) => monitor.who(port, ip), deviceOf: (ip, mac) => home.who(ip, mac) });
@@ -42,6 +47,15 @@ else {
     // The private link is built in. If the Tailscale app already runs on this computer, that one is used and the built-in one stays off.
     const test = process.env.HOMEGUARD_TEST_CONTROL || ''; const exe = `homeguard-link${process.platform === 'win32' ? '.exe' : ''}`;
     const link = createAway({ dir: DATA, seal, unseal, port: PHONE_PORT, control: test, bin: app.isPackaged ? path.join(process.resourcesPath, 'link', exe) : path.join(__dirname, '..', 'link', 'bin', `${process.platform}-${process.arch}`, exe), name: `homeguard-${require('os').hostname().toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`, onLogin: (u) => { if (!test) shell.openExternal(u); else console.log(`LOGIN ${u}`); }, onAddress: () => phone.recheck() });
+    // The person picks the place in the system's own save window; the page never sees or sets a path.
+    const EXPORT = {
+      async export_save({ format, parts, hide } = {}) {
+        const f = { monitor: monitor.read(Infinity), home: home.read(), check: lastCheck, format, parts, hide: hide !== false, computer: require('os').hostname(), version: app.getVersion() }; const made = EX.build(f); const t = EX.FORMATS[format];
+        const to = await dialog.showSaveDialog(win, { title: 'Export from HomeGuard', defaultPath: path.join(app.getPath('documents'), EX.fileName(format)), filters: [{ name: t.name, extensions: [t.ext] }] }); if (to.canceled || !to.filePath) return null;
+        await fs.promises.writeFile(to.filePath, made.text, { mode: 0o600 }); lastFile = to.filePath; return { count: made.count, name: path.basename(to.filePath) };
+      },
+      export_show() { if (lastFile) shell.showItemInFolder(lastFile); },
+    };
     const TUNE = { tune_add: 'add', tune_remove: 'remove' };
     const AWAY = { phone_read: () => null, phone_away: async (yes) => { if (!yes) await link.off(); else if (!tailscale()) link.connect(); await phone.away(yes); }, phone_login: () => link.login(), phone_signout: async () => { await link.signout(); await phone.away(false); } };
     const phone = createPhone({ dataDir: DATA, tail: () => (link.on ? link.address() : tailscale()), seal, unseal, address: () => home.address(), data: async () => ({ home: home.read(), monitor: monitor.read(), ids: await ids.read(), name: require('os').hostname(), version: app.getVersion() }) });
@@ -52,16 +66,17 @@ else {
     session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|devtools):/.test(d.url) }));
     session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false));
     ipcMain.handle('homeguard', async (e, name, args) => {
-      if (!e.senderFrame || e.senderFrame.url.split('#')[0] !== PAGE_URL || !(ACTIONS.has(name) || Object.hasOwn(MONITOR, name) || Object.hasOwn(IDS, name) || Object.hasOwn(HOME, name) || Object.hasOwn(PHONE, name) || Object.hasOwn(AWAY, name) || Object.hasOwn(TUNE, name) || name === 'copy_code' || name === 'copy_text' || name === 'open_link')) throw new Error('Not allowed.');
+      if (!e.senderFrame || e.senderFrame.url.split('#')[0] !== PAGE_URL || !(ACTIONS.has(name) || Object.hasOwn(MONITOR, name) || Object.hasOwn(IDS, name) || Object.hasOwn(HOME, name) || Object.hasOwn(PHONE, name) || Object.hasOwn(AWAY, name) || Object.hasOwn(TUNE, name) || Object.hasOwn(EXPORT, name) || name === 'copy_code' || name === 'copy_text' || name === 'open_link')) throw new Error('Not allowed.');
       if (name === 'open_link') { const to = { ...LINKS, claude: 'https://claude.ai/new' }; if (Object.hasOwn(to, args)) await shell.openExternal(to[args]); return { ok: true }; }
       if (name === 'copy_text') { clipboard.writeText(String(args || '').slice(0, 200000)); return { ok: true }; }
       if (name === 'copy_code') { const c = home.read().share; if (c) clipboard.writeText(c); return { ok: true }; }
+      if (Object.hasOwn(EXPORT, name)) { try { return { ok: true, data: await EXPORT[name](args) }; } catch (err) { return { ok: false, error: err.message }; } }
       if (HOME[name]) { try { return { ok: true, data: await home[HOME[name]](args) }; } catch (err) { return { ok: false, error: err.message }; } }
       if (Object.hasOwn(TUNE, name)) { try { tune[TUNE[name]](args); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; } }
       if (Object.hasOwn(AWAY, name)) { try { await AWAY[name](args); return { ok: true, data: { ...phone.read(), link: link.read() } }; } catch (err) { return { ok: false, error: err.message }; } }
       if (PHONE[name]) { try { return { ok: true, data: await phone[PHONE[name]](args) }; } catch (err) { return { ok: false, error: err.message }; } }
       if (IDS[name]) { try { return { ok: true, data: await ids[IDS[name]](args) }; } catch (err) { return { ok: false, error: err.message }; } }
-      try { return { ok: true, data: MONITOR[name] ? monitor[MONITOR[name]]() : await core.call(name, args) }; } catch (err) { return { ok: false, error: err.message }; }
+      try { const data = MONITOR[name] ? monitor[MONITOR[name]]() : await core.call(name, args); if (name === 'security_check' && data && data.findings) lastCheck = data; return { ok: true, data }; } catch (err) { return { ok: false, error: err.message }; }
     });
     if (process.platform !== 'darwin') Menu.setApplicationMenu(null);
     const open = () => {
