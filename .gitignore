@@ -2,3 +2,9 @@ node_modules/
 dist/
 *.mcpb
 link/bin/
+*.p12
+*.p8
+*.key
+*.csr
+*.cer
+*.pem

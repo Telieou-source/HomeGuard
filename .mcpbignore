@@ -19,3 +19,4 @@ server/tune.js
 build/
 server/export.js
 server/firewall.ps1
+.github/

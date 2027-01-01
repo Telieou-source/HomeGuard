@@ -242,7 +242,7 @@ sh sensor/build-deb.sh     # sensor package (needs dpkg-deb)
 | `app/` | The window |
 | `server/` | Checks, rules, monitor, Suricata, linking, and the Claude connector |
 | `link/` | The private link for access from away (Go) |
-| `build/` | Installer steps: Windows firewall, Mac signature |
+| `build/` | Installer steps: Windows firewall, Mac signature ([how signing works](build/mac-signing.md)) |
 | `sensor/` | The network sensor |
 | `tests/` | Synthetic tests |
 
