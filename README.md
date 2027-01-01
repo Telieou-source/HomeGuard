@@ -97,7 +97,7 @@ it a copy of everything:
 2. If the router has built-in Wi-Fi, turn that off and use a separate access point, or wireless devices will be missed.
 3. On the sensor:
    ```
-   sudo apt install ./homeguard-sensor-0.10.2-all.deb
+   sudo apt install ./homeguard-sensor-0.10.3-all.deb
    sudo homeguard-sensor setup     # choose the mirror port, get the pairing code
    sudo homeguard-sensor status    # does it see more than one device?
    ```
@@ -248,7 +248,7 @@ sh sensor/build-deb.sh     # sensor package (needs dpkg-deb)
 
 ## Status
 
-Version 0.10.2, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
+Version 0.10.3, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
 
 | Part | Tried on |
 |---|---|
@@ -257,6 +257,7 @@ Version 0.10.2, early software. Reports are welcome in [Issues](https://github.c
 | Home network, linking, sensor | A simulated network on Linux; not yet on a real switch or Raspberry Pi |
 | Phone page | Simulated phone sizes in a browser; not yet on a real iPhone or Android phone |
 | Link away from home | Linux, over a real encrypted link to a stand-in server; Windows up to Tailscale's sign-in page; not yet with a real Tailscale account |
+| Export | Linux; on Windows the files it makes, not yet the save window |
 | macOS version | Builds, not yet run on a Mac |
 
 ## Credits

@@ -162,6 +162,13 @@ Object.assign(tests, {
     for (const f of ['html', 'csv', 'jsonl']) { const r = make(f); assert.strictEqual(r.count, 4); assert(!/192\.168|Kid PC|aa:bb|bob|TOWER/.test(r.text), f); assert(/192\.168\.1\.5/.test(make(f, { hide: false }).text)); assert(!r.text.includes('bank.example')); assert(make(f, { parts: ['connections'] }).text.includes('bank.example')); }
     assert.throws(() => make('exe'), /file type/); assert.throws(() => make('__proto__'), /file type/); assert.throws(() => make('csv', { parts: ['x'] }), /at least one/); assert(/No security check was run/.test(make('html', { check: null }).text));
   },
+  'share text and export: chosen names are always hidden, own descriptions are not'() {
+    const names = ['Marys device', 'Phone or tablet of Ann', 'Unknown device Bob', 'Kid  PC', 'tv']; const s = shownNow(); s.computer = '';
+    s.home = { self: 'TOWER', own6: [], links: [{ name: 'Dads device' }], traffic: [{ sensor: 'Attic device' }], devices: [...names.map((label) => ({ label, title: label, mac: '', ip: '' })), { label: '', name: 'Lens device', title: 'Lens device' }, { label: '', name: null, title: 'Apple device' }, { label: '', name: null, title: 'Unknown device' }] };
+    const all = [...names, 'Dads device', 'Attic device', 'Lens device', 'TOWER']; s.monitor.alerts[0].detail = `${all.join(', ')}, Apple device, Unknown device`;
+    const ask = ST.build(s.monitor.alerts, { names: ST.namesOf(s.home) }); const files = ['html', 'csv', 'jsonl'].map((format) => EX.build({ ...s, format, parts: ['alerts', 'devices'] }).text);
+    for (const x of [ask, ...files]) { for (const n of all) assert(!x.replace(/\s+/g, ' ').includes(n.replace(/\s+/g, ' ')), n); assert(x.includes('Apple device') && x.includes('Unknown device')); }
+  },
   'export: names cannot run as code, formulas or extra records'() {
     const h = EX.build({ ...shownNow(), format: 'html', parts: ['alerts'] }).text; assert(!/<img|<script/i.test(h) && h.includes('&#60;img')); assert(/default-src 'none'/.test(h));
     const c = EX.build({ ...shownNow(), format: 'csv', parts: ['expected', 'alerts'] }).text; assert(c.includes(`"'=HYPERLINK(""http://x"")"`) && c.includes(`"'-1+1"`)); assert(!/(^|,|\n)"?[=+\-@]/m.test(c)); assert.strictEqual(c.trim().split('\r\n').length, 3);

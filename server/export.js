@@ -1,7 +1,7 @@
 'use strict';
 // Turns what HomeGuard shows into a file the person saves: a readable report, a spreadsheet, or one JSON record per line.
 // Every format is made from the same plain records, and private details are hidden first unless the person turns that off.
-const { hider } = require('../app/share-text.js');
+const { hider, namesOf } = require('../app/share-text.js');
 
 const PARTS = { alerts: 'Alerts', expected: 'Expected alerts', findings: 'Security check findings', devices: 'Devices on the home network', connections: 'Live connections' };
 const FORMATS = { html: { ext: 'html', name: 'Report' }, csv: { ext: 'csv', name: 'Spreadsheet' }, jsonl: { ext: 'jsonl', name: 'JSON lines' } };
@@ -55,7 +55,7 @@ function build({ monitor, home, check = null, format, parts, hide = true, comput
   const list = Object.keys(PARTS).filter((p) => Array.isArray(parts) && parts.includes(p)); if (!list.length) throw new Error('Choose at least one thing to export.');
   let rows = records({ monitor, home, check, parts: list });
   if (hide) {
-    const names = [computer, ...home.devices.flatMap((d) => [d.label, d.title]), ...home.links.map((l) => l.name), ...home.traffic.map((t) => t.sensor)].filter((n) => n && !/^(Unknown device|Phone or tablet)/.test(n) && !/ device$/.test(n));
+    const names = [computer, ...namesOf(home)];
     const clean = hider(names, home.own6 || []); rows = rows.map((r) => ({ ...r, title: clean(r.title), details: clean(r.details), address: clean(r.address), note: clean(r.note) }));
   }
   const meta = { at, version, hide, parts: list, since: list.includes('alerts') ? monitor.started : null, checked: !!check };
