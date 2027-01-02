@@ -40,6 +40,10 @@ const ownUnsigned = (x, own) => !!own && !!x.exe && (x.sig === 'NotSigned' || x.
 const ownStart = (x, self) => { if (!self || !ownUnsigned(x, self)) return false; const m = /^"([^"]+)" --background$/.exec(x.command || ''); return !!m && samePath(m[1], self); };
 const ownStartNote = (add) => add('info', 'E', 'HomeGuard starts when you sign in', "This is HomeGuard's own setting, for the installed program.", 'To change it, open HomeGuard > Settings.');
 
+// For starting Windows PowerShell. A PSModulePath from elsewhere (PowerShell 7 sets one, and so can any program) keeps it from loading its own
+// commands, and then no signature can be read. Without the variable it uses its own folders.
+const cleanEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([k]) => k.toLowerCase() !== 'psmodulepath'));
+
 function suspicion(x) {
   if (RISKY_CMD.test(x.command || '')) return { severity: 'high', why: 'its command hides or downloads code when it runs' };
   if (x.sig === 'HashMismatch') return { severity: 'high', why: 'its file was changed after it was signed' };
@@ -194,4 +198,4 @@ function diff(before, after) {
 // A full list makes room by dropping its least serious entry, the oldest of those, so a flood of small alerts cannot push out a big one.
 function leastOf(map) { const o = { high: 0, medium: 1, low: 2, info: 3 }; let least = null; for (const e of map) if (!least || o[e[1].severity] > o[least[1].severity]) least = e; return least; }
 
-module.exports = { ownUnsigned, ownStart, leastOf, analyse, facts, diff, isPublicIp, isRogueDns, suspicion };
+module.exports = { cleanEnv, ownUnsigned, ownStart, leastOf, analyse, facts, diff, isPublicIp, isRogueDns, suspicion };

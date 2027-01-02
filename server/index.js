@@ -16,7 +16,7 @@ const DATA = WIN ? path.join(process.env.LOCALAPPDATA || os.homedir(), 'HomeGuar
 const checks = new Set(); // read-only checks still running, so they can be ended when HomeGuard quits. Fixes are never cut off.
 const stopChecks = () => { for (const p of checks) p.kill(); };
 function powershell(script, args, onDone) {
-  const p = spawn(PS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, script), ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(PS, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, script), ...args], { env: R.cleanEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   if (script === 'collect.ps1') { checks.add(p); p.on('close', () => checks.delete(p)); }
   const out = []; const err = []; let ended = false;
   const end = (r) => { if (!ended) { ended = true; onDone(r); } };

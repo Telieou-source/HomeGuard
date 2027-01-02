@@ -479,6 +479,7 @@ Object.assign(tests, {
     assert.strictEqual(await go(H, 'NotSigned', {}, ''), 1); assert.strictEqual(await go(H, 'NotSigned', {}, null), 1); assert.strictEqual(await go(H, 'NotSigned', { win: false }), 1); // when Windows does not name the folder, it is reported
     const ps = fs.readFileSync(path.join(__dirname, '../server/collect.ps1'), 'utf8'); assert(ps.includes("GetFolderPath('ProgramFiles')") && !/\$env:Program/i.test(ps)); // not from a variable that any program can set
   },
+  'PowerShell is started without a module path from elsewhere'() { assert.deepStrictEqual(R.cleanEnv({ PATH: 'a', PSModulePath: 'b', psmodulepath: 'c' }), { PATH: 'a' }); for (const f of ['index', 'monitor']) { const s = fs.readFileSync(path.join(__dirname, `../server/${f}.js`), 'utf8'); assert.strictEqual(s.match(/spawn\((?:PS|ps), /g).length, s.match(/env: R\.cleanEnv\(\)/g).length, f); } },
   async 'own sign-in entry: named as HomeGuard\'s setting, only when it is exactly that'() {
     const E1 = `${INST}\\HomeGuard.exe`; const go = async (x = {}) => (await checked((s) => { s.startup.data.items.push({ location: 'HKCU-Run', name: 'HomeGuard', command: `"${E1}" --background`, exe: E1, sig: 'NotSigned', enabled: true, ...x }); })).findings;
     let f = await go(); assert.strictEqual(f.length, 1); assert.strictEqual(f[0].severity, 'info'); assert.match(f[0].title, /^HomeGuard starts/); assert(!f[0].fix); assert.deepStrictEqual(await go({ enabled: false }), []);

@@ -118,7 +118,7 @@ class Monitor {
 // ---------- where samples come from ----------
 function windowsSource(onSample, onError) {
   const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const p = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'monitor.ps1'), '-ParentPid', String(process.pid), '-Every', String(EVERY)], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'monitor.ps1'), '-ParentPid', String(process.pid), '-Every', String(EVERY)], { env: R.cleanEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let stopped = false; let err = ''; const feed = windowsReader(onSample, onError);
   require('readline').createInterface({ input: p.stdout }).on('line', feed);
   p.stderr.on('data', (d) => { err = (err + d).slice(-500); });
