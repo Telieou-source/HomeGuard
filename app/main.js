@@ -119,7 +119,9 @@ else {
       w.on('closed', () => { if (win === w) win = null; });
       w.loadFile(PAGE);
     };
-    show = () => { if (quitting) return; if (!win) { open(); return; } if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
+    // On Linux and a Mac, a new version can be installed while this one runs in the background. Opening HomeGuard then starts the new one.
+    const replaced = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version !== app.getVersion(); } catch { return false; } };
+    show = () => { if (quitting) return; if (!(win && win.isVisible()) && replaced()) { app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--background') }); quit(); return; } if (!win) { open(); return; } if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
 
     // The icon that stays when the window is closed
     const status = () => statusText({ monitoring: monitor.running, detection: ids.state, alerts: monitor.read(0).now.alerts });

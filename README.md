@@ -270,7 +270,7 @@ Version 0.10.4, early software. Reports are welcome in [Issues](https://github.c
 | Part | Tried on |
 |---|---|
 | Security check and dashboard | Windows; Linux in a test machine, not yet on a real desktop |
-| Running in the background | Linux in a test machine; not yet on Windows or a Mac |
+| Running in the background | Windows and Linux in test machines, with updating and uninstalling on Windows; not yet on a Mac |
 | Intrusion detection | Windows with Suricata 8.0.9; Linux with Suricata 7.0.3 |
 | Home network, linking, sensor | A simulated network on Linux; not yet on a real switch or Raspberry Pi |
 | Phone page | A real iPhone; not yet a real Android phone |

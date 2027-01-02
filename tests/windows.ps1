@@ -54,6 +54,10 @@ Check 'choice remembered' ((Get-Content "$env:LOCALAPPDATA\HomeGuard\background.
 Shot 'hidden'; $p = Start-App; Check 'starting again shows the window' (Wait-For { (Windows).Count -eq 1 }) "after $script:took s"; Check 'second copy ends' ($p.WaitForExit(10000)); Start-Sleep 1; Check 'page refreshed' ((Page "document.getElementById('state').textContent") -ne $a)
 Page "document.getElementById('settingsOpen').click()" | Out-Null; Start-Sleep 1; Shot 'settings'
 
+'== A check that is still going on when the window closes'
+Page "document.getElementById('setClose').click(); document.getElementById('check').click(); 1" | Out-Null; Close-Window; [void](Wait-For { (Windows).Count -eq 0 }); $b = Page "[document.hidden, document.getElementById('check').textContent].join()"
+Check 'it finishes while hidden' ($b -notmatch 'again' -and (Wait-For { (Page "[document.hidden, document.getElementById('check').textContent].join()") -eq 'true,Check again' } 120)) "$b, then done after $script:took s"; Start-App | Out-Null; [void](Wait-For { (Windows).Count -eq 1 })
+
 '== Starting at sign-in'
 Check 'off by default' (-not (Get-ItemProperty $run -Name HomeGuard -ErrorAction SilentlyContinue)); "  $(Page "homeguard.call('settings_set', { login: true }).then(r => JSON.stringify(r))")"
 Check 'on for this person' ((Get-ItemProperty $run).HomeGuard -eq "`"$exe`" --background") (Get-ItemProperty $run).HomeGuard
