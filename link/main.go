@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -31,6 +32,21 @@ type report struct {
 	User   string   `json:"user,omitempty"`
 	Phones []string `json:"phones,omitempty"`
 	Error  string   `json:"error,omitempty"`
+	UDP    []uint16 `json:"udp,omitempty"`
+}
+
+// lines writes one JSON value per line, from several places at once.
+type lines struct {
+	mu *sync.Mutex
+	w  io.Writer
+}
+
+func (l lines) write(b []byte) { l.mu.Lock(); defer l.mu.Unlock(); l.w.Write(append(b, '\n')) }
+
+func (l lines) Encode(v any) {
+	if b, err := json.Marshal(v); err == nil {
+		l.write(b)
+	}
 }
 
 func pass(c net.Conn, to string) {
@@ -61,7 +77,8 @@ func main() {
 	flag.Parse()
 	quietSettings()
 	log.SetOutput(io.Discard)
-	out := json.NewEncoder(os.Stdout)
+	out := lines{&sync.Mutex{}, os.Stdout}
+	watchDials(func(s socket) { out.Encode(map[string]socket{"socket": s}) })
 	fail := func(err error) { out.Encode(report{State: "Error", Error: err.Error()}); os.Exit(1) }
 	if *dir == "" {
 		os.Exit(2)
@@ -134,7 +151,7 @@ func main() {
 		if err != nil {
 			continue
 		}
-		r := report{State: st.BackendState, URL: st.AuthURL}
+		r := report{State: st.BackendState, URL: st.AuthURL, UDP: udpPorts()}
 		if r.State == "NeedsLogin" && r.URL == "" && time.Since(asked) > 30*time.Second {
 			asked = time.Now()
 			lc.StartLoginInteractive(ctx)
@@ -159,7 +176,7 @@ func main() {
 		b, _ := json.Marshal(r)
 		if string(b) != last {
 			last = string(b)
-			os.Stdout.Write(append(b, '\n'))
+			out.write(b)
 		}
 	}
 }

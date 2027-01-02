@@ -4,7 +4,7 @@ set -eu
 cd "$(dirname "$0")/.."
 V=$(node -p "require('./package.json').version"); D=$(mktemp -d); trap 'rm -rf -- "${D:?}"' EXIT
 mkdir -p "$D/DEBIAN" "$D/usr/lib/homeguard-sensor/server" "$D/usr/bin" "$D/lib/systemd/system" "$D/usr/share/doc/homeguard-sensor" dist
-cp sensor/sensor.js "$D/usr/lib/homeguard-sensor/"; cp server/ids.js server/link.js server/rules.js server/rules-unix.js "$D/usr/lib/homeguard-sensor/server/"
+cp sensor/sensor.js "$D/usr/lib/homeguard-sensor/"; cp server/ids.js server/link.js server/rules.js server/rules-unix.js server/own-traffic.js "$D/usr/lib/homeguard-sensor/server/"
 cp sensor/homeguard-sensor.service "$D/lib/systemd/system/"
 printf '#!/bin/sh\nexec /usr/bin/node /usr/lib/homeguard-sensor/sensor.js "$@"\n' > "$D/usr/bin/homeguard-sensor"
 cat > "$D/DEBIAN/control" <<C

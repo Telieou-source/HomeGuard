@@ -7,6 +7,7 @@ const path = require('path');
 const R = require('./rules');
 const V = require('./rules-unix');
 const U = require('./collect-unix');
+const { plain } = require('./notify');
 
 const EVERY = 5;
 const KEEP = 3600 / EVERY;
@@ -156,7 +157,7 @@ function unixSource(onSample, onError) {
 }
 
 // What the app uses: start, stop, read.
-function createMonitor({ source = process.platform === 'win32' ? windowsSource : unixSource, redact = (x) => x, extra = () => [], tune = null, own = null } = {}) {
+function createMonitor({ source = process.platform === 'win32' ? windowsSource : unixSource, redact = (x) => x, extra = () => [], tune = null, own = null, hide = () => ({}) } = {}) {
   let m = new Monitor(process.platform, own); let stop = null; let error = null;
   return {
     start() { if (stop) return; error = null; m.prev = null; stop = source((s) => { error = null; m.ingest(s); }, (e, dead) => { error = e; if (dead) stop = null; }); },
@@ -167,8 +168,8 @@ function createMonitor({ source = process.platform === 'win32' ? windowsSource :
     who: (port, remote) => m.who(port, remote),
     own() { return redact(m.snapshot()); }, // without alerts from elsewhere
     read(most = 100) {
-      const s = m.snapshot(Infinity); const o = { high: 0, medium: 1, low: 2, info: 3 }; const all = [...s.alerts, ...extra()];
-      const list = (tune ? tune.split(all) : all.map(({ tune: _, ...a }) => a)).sort((x, y) => o[x.severity] - o[y.severity] || y.last - x.last);
+      const s = m.snapshot(Infinity); const o = { high: 0, medium: 1, low: 2, info: 3 }; const all = [...s.alerts, ...extra()].map((a) => (a.severity === 'high' ? { ...a, plain: plain(a, hide()) } : a));
+      const every = (tune ? tune.split(all) : all.map(({ tune: _, ...a }) => a)).sort((x, y) => o[x.severity] - o[y.severity] || y.last - x.last); const list = every.filter((a) => !a.group); s.grouped = every.filter((a) => a.group);
       s.alerts = list.slice(0, most); s.alertTotal = list.length; s.now.alerts = list.filter((a) => a.severity === 'high' || a.severity === 'medium').length; s.expected = tune ? tune.list() : { message: '', items: [] };
       return { running: !!stop, error, ...redact(s) };
     },

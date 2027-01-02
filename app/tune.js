@@ -15,6 +15,14 @@
     try { await call('tune_add', { ref: alert.ref, scope, days: +$('tuneDays').value || null, note: $('tuneNote').value, sure: $('tuneSure').checked }); dlg.close(); say('Marked as expected.'); redraw(); } catch (x) { $('tuneMsg').textContent = x.message; }
   };
   $('tuneClose').onclick = () => dlg.close();
+  // Normal traffic of HomeGuard's own private link: one line, which opens to every alert in it.
+  const opened = {}; const drawn = {};
+  window.hgGrouped = (id, list) => {
+    const key = JSON.stringify(list); if (drawn[id] === key) return; drawn[id] = key; const p = $(id); p.textContent = ''; if (!list.length) return; const n = list.reduce((a, x) => a + x.count, 0);
+    const d = el(p, 'details', null, 'plain'); d.open = !!opened[id]; d.ontoggle = () => { opened[id] = d.open; }; el(d, 'summary', `HomeGuard's private link: normal traffic, seen ${n} ${n === 1 ? 'time' : 'times'}`); const box = el(d, 'div', null, 'marks');
+    el(box, 'p', 'HomeGuard opened each of these connections itself, for access from away. Anything unusual from the link is listed above as a normal alert.', 'mut');
+    for (const a of list) { const r = el(box, 'div', null, 'al'); el(r, 'div', `${{ low: 'Low', info: 'For information' }[a.severity] || a.severity} · ${window.hgClock(a.last)} · seen ${a.count} ${a.count === 1 ? 'time' : 'times'}`, `sev ${a.severity}`); el(r, 'b', a.title); el(r, 'p', a.detail, 'mut'); window.hgAskButtons(r, a); }
+  };
   window.hgExpected = (x) => {
     const key = JSON.stringify(x); if (key === listKey) return; listKey = key; const p = $('expected'); p.textContent = ''; if (x.message) el(p, 'p', x.message, 'medium'); if (!x.items.length) return;
     const n = x.items.reduce((a, m) => a + m.seen, 0); const d = el(p, 'details', null, 'plain'); d.open = open; d.ontoggle = () => { open = d.open; };

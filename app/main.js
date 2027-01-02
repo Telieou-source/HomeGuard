@@ -1,6 +1,6 @@
 'use strict';
 // HomeGuard desktop app. It shows one local page; the page can only call the few actions listed in ACTIONS.
-const { app, BrowserWindow, ipcMain, session, shell, safeStorage, clipboard, dialog, Menu, Tray, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, safeStorage, clipboard, dialog, Menu, Tray, Notification, powerMonitor } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -11,9 +11,12 @@ const { createIds, LINKS } = require('../server/ids.js');
 const { createHome } = require('../server/home.js');
 const { createPhone, tailscale, PORT: PHONE_PORT } = require('../server/phone.js');
 const { createTune } = require('../server/tune.js');
+const { createNotifier, blocked } = require('../server/notify.js');
+const { summary } = require('../server/own-traffic.js');
+const { namesOf } = require('./share-text.js');
 const { createAway } = require('../server/away.js');
 const EX = require('../server/export.js');
-const { createClosing, createCloser, createLogin, hasTray, statusText } = require('./background.js');
+const { run, createClosing, createCloser, createLogin, hasTray, statusText } = require('./background.js');
 
 const PAGE = path.join(__dirname, 'index.html');
 const PAGE_URL = pathToFileURL(PAGE).href;
@@ -23,6 +26,8 @@ const DETECT = { ids_start: 'start', ids_stop: 'stop', ids_choose: 'choose' }; /
 const IDS = { ids_update: 'update', ids_clear: 'clear', ids_test: 'test', ids_read: 'read' };
 const HOME = { home_read: 'read', home_scan: 'scan', home_set: 'setHome', home_label: 'label', home_known: 'known', home_forget: 'forget', link_add: 'add', link_remove: 'remove', share_on: 'shareOn', share_off: 'shareOff' };
 const PHONE = { phone_add: 'add', phone_remove: 'remove', phone_off: 'off' };
+// The name Windows knows the installed app by. It is the one the installer gives the Start menu entry, which is where notifications get their name and icon.
+const APP_ID = 'io.github.telieou-source.homeguard'; if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId(APP_ID);
 let win = null; let tray = null; let quitting = false; let leaving = false; let question = null;
 let show = () => {}; // opens the window, set once HomeGuard is ready
 const quit = () => { quitting = true; if (question) question.abort(); app.quit(); };
@@ -48,19 +53,19 @@ else {
     if (process.platform !== 'win32') try { fs.mkdirSync(DATA, { recursive: true }); fs.chmodSync(DATA, 0o700); for (const f of ['away.json']) if (fs.existsSync(path.join(DATA, f))) fs.chmodSync(path.join(DATA, f), 0o600); } catch { /* keep going */ }
     let lastCheck = null; let lastFile = null;
     const exe = `homeguard-link${process.platform === 'win32' ? '.exe' : ''}`; const helper = app.isPackaged ? path.join(process.resourcesPath, 'link', exe) : path.join(__dirname, '..', 'link', 'bin', `${process.platform}-${process.arch}`, exe); const own = app.isPackaged ? helper : null;
-    const core = createCore({ source: 'App', waitMs: 300000, own });
+    const core = createCore({ source: 'App', waitMs: 300000, own, self: app.isPackaged ? process.env.APPIMAGE || process.execPath : null });
     let monitor = null; let home = null; const tune = createTune({ dataDir: DATA });
-    const ids = createIds({ dataDir: DATA, redact: redactor(null), onName: (ip, name) => monitor.learn(ip, name), tune, who: (port, ip) => monitor.who(port, ip), deviceOf: (ip, mac) => home.who(ip, mac) });
+    let link = null; const ids = createIds({ link: { get active() { return !!link && link.active; }, owns: (c) => link.owns(c) }, dataDir: DATA, redact: redactor(null), onName: (ip, name) => monitor.learn(ip, name), tune, who: (port, ip) => monitor.who(port, ip), deviceOf: (ip, mac) => home.who(ip, mac) });
     // Pairing keys are kept with the system's own secret store where there is one.
     const seal = (t) => (safeStorage.isEncryptionAvailable() ? `s:${safeStorage.encryptString(t).toString('base64')}` : t);
     const unseal = (t) => (t.startsWith('s:') ? safeStorage.decryptString(Buffer.from(t.slice(2), 'base64')) : t);
-    home = createHome({ dataDir: DATA, seal, unseal, version: app.getVersion(), getMonitor: () => monitor.own(), getIds: () => ids.read(), getAlerts: () => [...monitor.own().alerts, ...ids.alerts()] });
-    monitor = createMonitor({ redact: redactor(null), extra: () => [...ids.alerts(), ...home.alerts()], tune, own });
+    home = createHome({ dataDir: DATA, seal, unseal, version: app.getVersion(), getMonitor: () => monitor.own(), getIds: () => ids.read(), getAlerts: () => { const a = ids.alerts(); return [...monitor.own().alerts, ...a.filter((x) => !x.group), ...summary(a.filter((x) => x.group))]; } });
+    monitor = createMonitor({ redact: redactor(null), extra: () => [...ids.alerts(), ...home.alerts()], tune, own, hide: () => { const h = home.read(); return { names: [...namesOf(h), require('os').userInfo().username], own6: h.own6 }; } });
     const detection = createResume({ dir: DATA, ids });
     home.start();
     // The private link is built in. If the Tailscale app already runs on this computer, that one is used and the built-in one stays off.
     const test = process.env.HOMEGUARD_TEST_CONTROL || '';
-    const link = createAway({ dir: DATA, seal, unseal, port: PHONE_PORT, control: test, bin: helper, name: `homeguard-${require('os').hostname().toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`, onLogin: (u) => { if (!test) shell.openExternal(u); else console.log(`LOGIN ${u}`); }, onAddress: () => phone.recheck() });
+    link = createAway({ dir: DATA, seal, unseal, port: PHONE_PORT, control: test, bin: helper, name: `homeguard-${require('os').hostname().toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`, onLogin: (u) => { if (!test) shell.openExternal(u); else console.log(`LOGIN ${u}`); }, onAddress: () => phone.recheck() });
     // The person picks the place in the system's own save window; the page never sees or sets a path.
     const EXPORT = {
       async export_save({ format, parts, hide } = {}) {
@@ -78,10 +83,20 @@ else {
     let stopped = null; const stopAll = () => { stopped ||= (() => { detection.end(); monitor.stop(); ids.stop(); home.stop(); phone.stop(); stopChecks(); if (tray) tray.destroy(); tray = null; return Promise.race([Promise.all([link.stop(), ids.stopped()]), new Promise((r) => setTimeout(r, 6000))]); })(); return stopped; };
     app.on('will-quit', (e) => { const done = stopAll(); if (leaving) return; e.preventDefault(); done.then(() => app.exit(0)); });
     if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { leaving = true; quit(); });
+    // Pop-ups for new High alerts. A click opens the window at the alert; the page asks for it with alert_wanted.
+    let wanted = null; let popProblem = ''; const pops = new Set();
+    const pop = (title, body, ref, alert = false) => {
+      if (!Notification.isSupported()) return; const n = new Notification({ title, body, ...(process.platform === 'linux' ? { icon: path.join(__dirname, 'icon.png') } : {}) });
+      pops.add(n); if (pops.size > 20) pops.delete(pops.values().next().value); // kept, or a click on an older one would do nothing
+      n.on('click', () => { pops.delete(n); if (alert) wanted = { ref }; show(); if (win) win.webContents.send('homeguard-open'); });
+      n.on('show', () => { popProblem = ''; }); n.on('failed', (_e, err) => { pops.delete(n); popProblem = `The system did not show the last notification. ${String(err || '').slice(0, 200)}`.trim(); }); n.show();
+    };
+    const notifier = createNotifier({ dir: DATA, read: () => monitor.read(Infinity).alerts.filter((a) => a.severity === 'high'), inFront: () => !!win && win.isVisible() && !win.isMinimized() && win.isFocused(), show: (title, body, ref) => pop(title, body, ref, true) });
+    setInterval(() => { if (quitting) return; try { notifier.tick(); } catch (e) { popProblem = `Notifications have a problem. ${e.message}`; } }, 3000).unref();
     // Settings
     const closing = createClosing(DATA); const login = createLogin({ exe: process.env.APPIMAGE || process.execPath, app });
-    const settings = async () => ({ close: closing.choice, tray: await hasTray(), login: app.isPackaged && await login.on(), canLogin: app.isPackaged });
-    const SETTINGS = { settings_read: settings, settings_set: async (a) => { if (a && a.close) closing.choose(a.close); if (a && typeof a.login === 'boolean' && app.isPackaged) await login.set(a.login); return settings(); } };
+    const settings = async () => ({ notify: notifier.on, notifyProblem: notifier.on ? (await blocked({ supported: Notification.isSupported(), appId: APP_ID, exec: run })) || popProblem : '', close: closing.choice, tray: await hasTray(), login: app.isPackaged && await login.on(), canLogin: app.isPackaged });
+    const SETTINGS = { settings_read: settings, settings_set: async (a) => { if (a && a.close) closing.choose(a.close); if (a && typeof a.notify === 'boolean') notifier.set(a.notify); if (a && typeof a.login === 'boolean' && app.isPackaged) await login.set(a.login); return settings(); }, notify_try: () => { pop('HomeGuard notifications work', 'You will see one like this for a new High alert.', null); }, alert_wanted: () => { const w = wanted; wanted = null; return w; } };
     session.defaultSession.setSpellCheckerEnabled(false);
     // The app itself never uses the network or any device permission.
     session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|devtools):/.test(d.url) }));

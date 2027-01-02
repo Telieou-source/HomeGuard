@@ -27,6 +27,8 @@ jobs:
       - run: npm test
       - name: Tests with the Windows scripts
         run: $env:PWSH = (Get-Command pwsh).Source; npm test
+      - name: The grouped detection rules are still the same
+        run: node tests/rules-online.js
       - run: bash link/build.sh
       - name: Test the private link
         run: cd link; go test .
@@ -35,8 +37,8 @@ jobs:
       - run: npx electron-builder --win --publish never
       - name: The version to update from
         run: |
-          Invoke-WebRequest https://github.com/Telieou-source/HomeGuard/releases/download/v0.10.3/HomeGuard-0.10.3-win-x64.exe -OutFile old.exe
-          Invoke-WebRequest https://github.com/Telieou-source/HomeGuard/releases/download/v0.10.3/SHA256SUMS.txt -OutFile old.txt
+          Invoke-WebRequest https://github.com/Telieou-source/HomeGuard/releases/download/v0.10.4/HomeGuard-0.10.4-win-x64.exe -OutFile old.exe
+          Invoke-WebRequest https://github.com/Telieou-source/HomeGuard/releases/download/v0.10.4/SHA256SUMS.txt -OutFile old.txt
           if (-not (Select-String -Path old.txt -Pattern (Get-FileHash old.exe).Hash -Quiet)) { throw 'The download does not match its checksum.' }
       - name: Install, update, use, uninstall
         run: |

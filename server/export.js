@@ -1,6 +1,7 @@
 'use strict';
 // Turns what HomeGuard shows into a file the person saves: a readable report, a spreadsheet, or one JSON record per line.
 // Every format is made from the same plain records, and private details are hidden first unless the person turns that off.
+const { TITLE } = require('./own-traffic');
 const { hider, namesOf } = require('../app/share-text.js');
 
 const PARTS = { alerts: 'Alerts', expected: 'Expected alerts', findings: 'Security check findings', devices: 'Devices on the home network', connections: 'Live connections' };
@@ -13,6 +14,7 @@ const join = (...x) => x.filter(Boolean).join('. ').replace(/\.\. /g, '. ');
 function records({ monitor, home, check, parts }) {
   const out = []; const want = (p) => parts.includes(p); const add = (type, r) => out.push(Object.fromEntries(COLS.map((c) => [c, c === 'type' ? type : r[c] ?? ''])));
   if (want('alerts')) for (const a of monitor.alerts) add('alerts', { level: a.severity, title: a.title, details: a.detail, count: a.count, first: iso(a.first), last: iso(a.last), note: a.about });
+  if (want('alerts')) for (const a of monitor.grouped || []) add('alerts', { level: a.severity, title: a.title, details: a.detail, count: a.count, first: iso(a.first), last: iso(a.last), note: TITLE });
   if (want('expected')) for (const m of monitor.expected.items) add('expected', { level: m.severity, title: m.title, details: join(`Hidden: ${m.what}`, m.until && `Until ${iso(m.until)}`), count: m.seen, first: iso(m.added), last: iso(m.last), note: m.note });
   if (want('findings') && check) for (const f of check.findings) add('findings', { level: f.severity, title: f.title, details: f.evidence, last: iso(check.checkedAt), note: f.advice });
   if (want('devices')) for (const d of home.devices) add('devices', { title: d.title, details: join(d.self && 'This computer', d.router && 'Router', d.known ? 'Known' : 'Not marked as known', d.online ? 'Online' : 'Offline', d.maker && `Made by ${d.maker}`, d.mac), address: d.ip, first: iso(d.first), last: iso(d.last) });
@@ -62,4 +64,4 @@ function build({ monitor, home, check = null, format, parts, hide = true, comput
   return { text: format === 'html' ? html(rows, meta) : format === 'csv' ? csv(rows) : jsonl(rows, meta), count: rows.length };
 }
 const fileName = (format, at = new Date()) => `HomeGuard-${format === 'html' ? 'report' : 'export'}-${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}.${FORMATS[format].ext}`;
-module.exports = { build, fileName, FORMATS, PARTS };
+module.exports = { records, build, fileName, FORMATS, PARTS };

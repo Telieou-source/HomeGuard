@@ -99,7 +99,7 @@ it a copy of everything:
 2. If the router has built-in Wi-Fi, turn that off and use a separate access point, or wireless devices will be missed.
 3. On the sensor:
    ```
-   sudo apt install ./homeguard-sensor-0.10.4-all.deb
+   sudo apt install ./homeguard-sensor-0.10.5-all.deb
    sudo homeguard-sensor setup     # choose the mirror port, get the pairing code
    sudo homeguard-sensor status    # does it see more than one device?
    ```
@@ -141,13 +141,17 @@ The first time you close the window, HomeGuard asks whether to keep running or q
 - In the background, everything that is on keeps working: monitoring, detection, the home network, the phone page and the link away from home.
 - It stays as an icon near the clock on Windows (perhaps behind the **^** arrow), in the menu bar on a Mac, and in the panel on Linux.
   Click it, or start HomeGuard again, to open the window. Its menu, on a right click, shows what is on, counts the high and medium alerts, and has **Quit HomeGuard**.
-- Quitting stops everything HomeGuard started. There are no pop-up alerts, so look at the icon's menu or your phone now and then.
+- A notification tells you about each new **High** alert, from this computer, your home network or a linked computer. Click it to open the
+  alert. Each one is told once, and several together as one. Alerts you marked as **Expected** stay silent, and so does HomeGuard while you
+  are looking at it. Notifications can show on the lock screen, so they say what kind of alert it is and leave out addresses and names.
+  Turn them off, or try one, under **Settings…**. If the system blocks them, Settings says so.
+- Quitting stops everything HomeGuard started.
 - **Start HomeGuard when I sign in** is off until you turn it on under **Settings…**. HomeGuard then starts in the background. It needs no
   administrator rights. Uninstalling on Windows removes this setting.
 - After such a start, intrusion detection comes back on if **Start detection** was your last choice, and stays off if it was **Stop detection**.
   HomeGuard waits up to five minutes for the network. If detection still cannot start, the **Intrusion detection** page says why and the
   icon's menu says it is off. When you open HomeGuard yourself, press **Start detection**.
-- Because the Windows app is unsigned, the security check then lists HomeGuard itself as an unsigned startup program.
+- The security check then lists "HomeGuard starts when you sign in" for information, so that you can tell it from other startup programs.
 - Some Linux desktops, such as GNOME without an extension for it, have no place for the icon. There, closing the window quits HomeGuard.
 
 ## Phones (iPhone, iPad, Android)
@@ -165,8 +169,8 @@ change anything.
 Good to know:
 
 - Off until you turn it on, and answers only addresses inside your home, plus your own Tailscale network if you allow it. Each phone has its own key, which you can remove.
-- Works while the computer is on with HomeGuard running, also in the background. Nothing goes through a cloud service unless you allow access from away. There are no
-  push notifications. When you install the Android app, Chrome asks Google to build it, which sends Google the app's name,
+- Works while the computer is on with HomeGuard running, also in the background. Nothing goes through a cloud service unless you allow access from away. The phone
+  gets no push notifications; the computer shows its own. When you install the Android app, Chrome asks Google to build it, which sends Google the app's name,
   icon and home address, but no key and none of your data.
 - The first time, the browser warns that the connection is not private, because the computer makes its own certificate. Continue only for
   the exact address shown in HomeGuard. The traffic is still encrypted.
@@ -196,6 +200,10 @@ Good to know:
   the keys are kept only by file permissions. **Sign out** removes this computer from your network there.
 - If the Tailscale app is already connected on the computer, HomeGuard uses that instead.
 - **Never forward HomeGuard's port on your router.**
+- Intrusion detection sees the link like any other traffic. HomeGuard puts its normal alerts on one line, **HomeGuard's private link: normal
+  traffic**, which opens to every alert in it. Only a few fixed rules are grouped, only at Low or For information, and only for connections
+  that HomeGuard's own helper opened. The same rules set off by another program, or anything unusual from the helper, show as normal alerts.
+  Lookups of Tailscale's names are not grouped, because Windows sends them itself and nothing ties them to the helper.
 - HomeGuard never asks your router for an open port. Version 0.10.3 and earlier could, while access from away was on: Tailscale's library
   asks by itself (UPnP, NAT-PMP or PCP) to make a faster direct connection. If your router lists such ports, you can delete an entry called
   `tailscale-portmap`, unless the Tailscale app on another device uses it.
@@ -241,6 +249,7 @@ for a fix, but only your click on the computer makes it happen.
 | The phone cannot open the page away from home | Check that Tailscale is connected on the phone and that HomeGuard says **Away from home: on** |
 | The phone cannot open the page | Use the home Wi-Fi, not mobile data or a guest network, and allow HomeGuard on private networks in the firewall |
 | It worked before on a network that Windows calls public | The Windows installer lets other devices reach HomeGuard on private networks only, and nothing reach its private link directly, which needs no way in. Set your home network to **Private** in Windows settings |
+| No notification for a High alert | Press **Show a test notification** under **Settings…**, and check Do Not Disturb. They come at most once a minute, and not while you look at HomeGuard |
 | HomeGuard closed but is still running | It is in the background. Click its icon, or choose **Quit HomeGuard** in the icon's menu |
 | The sensor sees only one device | Check the switch's mirror setting, and that Wi-Fi goes through the switch |
 | The sensor is not running | `journalctl -u homeguard-sensor` |
@@ -271,7 +280,7 @@ sh sensor/build-deb.sh     # sensor package (needs dpkg-deb)
 
 ## Status
 
-Version 0.10.4, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
+Version 0.10.5, early software. Reports are welcome in [Issues](https://github.com/Telieou-source/HomeGuard/issues).
 
 | Part | Tried on |
 |---|---|

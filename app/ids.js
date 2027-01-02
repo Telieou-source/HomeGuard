@@ -37,6 +37,7 @@
       table('idsAlerts', ['Level', 'Alert', 'What it means', 'From', 'To', 'Seen', 'Last', 'Help'], d.alerts.map((a) => [sev[a.severity], { t: a.title, title: `Rule ${a.sid}` }, a.about || a.category, `${a.device ? `${a.device[0].toUpperCase()}${a.device.slice(1)}${a.program ? `, ${a.program}` : ''}. ` : ''}${a.from}`, a.name ? `${a.to} (${a.name})` : a.to, a.count, clock(a.last, true), ' ']), on ? 'No unexpected alerts so far.' : 'Alerts appear here while detection is on.');
       [...$('idsAlerts').querySelectorAll('tbody tr')].forEach((r, i) => { r.firstChild.className = `sev ${d.alerts[i].severity}`; r.lastChild.textContent = ''; window.hgAskButtons(r.lastChild, plain(d.alerts[i])); });
     });
+    window.hgGrouped('idsGrouped', d.grouped.map(plain));
     window.hgKeep('idsNames', () => table('idsNames', ['Last', 'Kind', 'Name', 'Address', 'Seen'], d.names.map((n) => [clock(n.t, true), n.kind, n.name, n.ip, n.count]), on ? 'Nothing seen yet.' : 'Names appear here while detection is on.'));
   }
   async function refresh() { if ($('ids').hidden || document.hidden) return; try { d = await call('ids_read'); draw(); } catch (e) { say(e.message); } }

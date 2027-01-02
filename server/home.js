@@ -109,7 +109,7 @@ function createHome({ dataDir, seal = (x) => x, unseal = (x) => x, name = os.hos
     shareOn: () => shareOn(), shareOff() { if (server) { server.close(); server = null; } if (st.share) { st.share = null; save(); } }, // a new code next time, so old links stop working
     alerts() {
       const out = atHome() ? mine().filter(([, d]) => !d.known).map(([mac, d]) => ({ severity: 'medium', title: `New device on your network: ${title(mac, d)}`, detail: `${d.ip}, hardware address ${mac}${maker(mac) ? `, made by ${maker(mac)}` : ''}. If you do not recognise it, change your Wi-Fi password.`, first: d.first, last: d.first, count: 1 })) : [];
-      for (const l of st.links) { const e = live.get(l.id); if (e && e.data) out.push(...e.data.alerts.map((a) => ({ ...a, title: `${l.name}: ${a.title}`, tune: a.tune && linked(l, a.tune) }))); }
+      for (const l of st.links) { const e = live.get(l.id); if (e && e.data) out.push(...e.data.alerts.map((a) => ({ ...a, linked: true, title: `${l.name}: ${a.title}`, tune: a.tune && linked(l, a.tune) }))); }
       return out;
     },
     read() {

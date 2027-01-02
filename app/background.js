@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 
 const CHOICES = ['ask', 'background', 'quit'];
-const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000, windowsHide: true }, (e, out) => ok({ ok: !e, out: String(out || '') })));
+const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000, windowsHide: true }, (e, out) => ok({ ok: !e, code: e && e.code, out: String(out || '') })));
 
 function createClosing(dir) {
   const FILE = path.join(dir, 'background.json'); let close = 'ask';
@@ -72,4 +72,4 @@ function createLogin({ platform = process.platform, exe, app = null, exec = run,
 
 const statusText = ({ monitoring, detection, alerts }) => `Monitoring ${monitoring ? 'on' : 'off'}, detection ${detection === 'on' ? 'on' : detection === 'starting' ? 'starting' : 'off'}, ${alerts || 'no'} high or medium ${alerts === 1 ? 'alert' : 'alerts'}`;
 
-module.exports = { createClosing, createCloser, createLogin, hasTray, statusText, CHOICES };
+module.exports = { run, createClosing, createCloser, createLogin, hasTray, statusText, CHOICES };

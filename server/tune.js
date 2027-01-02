@@ -33,7 +33,7 @@ function createTune({ dataDir, now = Date.now } = {}) {
         const ref = refOf(t); known.delete(ref); known.set(ref, { t, severity: a.severity, title: a.title }); if (known.size > 5000) known.delete(known.keys().next().value);
         const m = list.find((x) => fits(x, t, a.severity));
         if (!m) { shown.push({ ...a, ref, scopes: scopes(t, a.severity) }); continue; }
-        if (!counts.has(m.id)) counts.set(m.id, new Map()); counts.get(m.id).set(ref, { count: a.count, last: a.last });
+        if (!counts.has(m.id)) counts.set(m.id, new Map()); counts.get(m.id).set(`${ref}|${a.group || ''}`, { count: a.count, last: a.last });
       }
       return shown;
     },

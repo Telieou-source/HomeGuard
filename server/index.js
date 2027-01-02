@@ -30,6 +30,7 @@ const defaults = {
   waitMs: 40000,
   source: 'Claude',
   canFix: WIN,
+  win: WIN,
   collect: () => (!WIN ? require('./collect-unix').collect() : new Promise((ok, bad) => powershell('collect.ps1', [], (r) => {
     try { ok(JSON.parse(r.stdout.replace(/^\uFEFF/, ''))); } catch { bad(new Error(`The check did not finish (code ${r.code}): ${r.stderr.slice(0, 500) || 'no output'}`)); }
   }))),
@@ -142,9 +143,14 @@ function createCore(opts = {}) {
       clearTimeout(timer);
       if (running) return { status: 'still running', next: 'Call security_check again (without fresh) for the result.' };
       if (lastError) throw lastError;
-      // HomeGuard's own helper is left out of the findings, not of the details. Paths are compared before names are hidden.
-      const net = snap.sections.network; let seen = shown;
-      if (o.own && net && net.ok) { const rest = (k) => shown.sections.network.data[k].filter((_x, i) => !R.ownUnsigned(net.data[k][i], o.own)); seen = { ...shown, sections: { ...shown.sections, network: { ok: true, data: { ...shown.sections.network.data, established: rest('established'), listening: rest('listening') } } } }; }
+      // HomeGuard's own helper is left out of the findings, not of the details, and its own sign-in entry is named as such. Paths are compared before
+      // names are hidden. The app knows where it is. The Claude connector can be a copy anywhere, so it goes by the one folder the installer uses:
+      // only an administrator can put a file there, so a program cannot pass itself off as the helper without that.
+      const home = o.win && snap.programFiles ? path.win32.join(snap.programFiles, 'HomeGuard') : null; const own = o.own || (home && path.win32.join(home, 'resources', 'link', 'homeguard-link.exe')); const self = o.self || (home && path.win32.join(home, 'HomeGuard.exe'));
+      const change = (sec, f) => { const raw = snap.sections[sec]; return raw && raw.ok ? { [sec]: { ok: true, data: { ...shown.sections[sec].data, ...f(raw.data, shown.sections[sec].data) } } } : {}; };
+      const seen = { ...shown, sections: { ...shown.sections,
+        ...change('network', (r, s) => Object.fromEntries(['established', 'listening'].map((k) => [k, s[k].filter((_x, i) => !R.ownUnsigned(r[k][i], own))]))),
+        ...change('startup', (r, s) => ({ items: s.items.map((x, i) => (R.ownStart(r.items[i], self) ? { ...x, ours: true } : x)) })) } };
       const { findings, notChecked } = R.analyse(seen);
       const count = {}; for (const f of findings) count[f.severity] = (count[f.severity] || 0) + 1;
       return { note: NOTE, checkedAt: shown.at, count, findings, notChecked, limits: 'Settings and program inventory only: no file scan, no UDP, no router check. Not proof that the PC is clean.' };
@@ -209,7 +215,7 @@ function serve(core, input, output) {
     try { m = JSON.parse(line); } catch { return send({ id: null, error: { code: -32700, message: 'Parse error' } }); }
     if (!m || m.id === undefined || !m.method) return; // notification or response
     const p = m.params || {};
-    if (m.method === 'initialize') return send({ id: m.id, result: { protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'homeguard', version: '0.10.4' }, instructions: 'Start with security_check. Explain findings in plain language, separate [E] from [I], and always mention what was not checked. Fixes need the person\'s own click on the PC.' } });
+    if (m.method === 'initialize') return send({ id: m.id, result: { protocolVersion: VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'homeguard', version: '0.10.5' }, instructions: 'Start with security_check. Explain findings in plain language, separate [E] from [I], and always mention what was not checked. Fixes need the person\'s own click on the PC.' } });
     if (m.method === 'ping') return send({ id: m.id, result: {} });
     if (m.method === 'tools/list') return send({ id: m.id, result: { tools: core.tools } });
     if (m.method === 'tools/call') {

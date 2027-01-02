@@ -20,3 +20,6 @@ build/
 server/export.js
 server/firewall.ps1
 .github/
+server/resume.js
+server/notify.js
+server/own-traffic.js

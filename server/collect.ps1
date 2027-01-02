@@ -273,4 +273,5 @@ Add-Section 'newServices' {
     }) }
 }
 
-@{ version = 1; at = [datetime]::UtcNow.ToString('o'); sections = $sections } | ConvertTo-Json -Depth 8 -Compress
+# Where programs installed with administrator rights live. Asked from Windows itself, because a program can change the environment variable.
+@{ version = 1; programFiles = [string][Environment]::GetFolderPath('ProgramFiles'); at = [datetime]::UtcNow.ToString('o'); sections = $sections } | ConvertTo-Json -Depth 8 -Compress

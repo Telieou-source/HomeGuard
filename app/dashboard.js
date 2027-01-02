@@ -47,11 +47,14 @@
     const p = empty(id, list.length ? null : 'No connections seen yet.'); const max = Math.max(1, ...list.map((x) => x.total));
     for (const x of list) { const r = el(p, 'div', null, 'row'); el(r, 'div', x.name, 'n').title = x.exe || x.remote || x.name; el(r, 'div', String(x.total), 'num'); const t = el(r, 'div', null, 't'); el(t, 'i').style.width = `${(x.total / max) * 100}%`; const s = el(r, 'div', sub(x), 's'); s.title = s.textContent; }
   }
-  let alertKey = '';
+  let alertKey = ''; let hit = { ref: null, until: 0 }; // hit: the alert a notification led to
+  const mark = (d, focus) => { d.classList.add('hit'); setTimeout(() => d.classList.remove('hit'), Math.max(0, hit.until - Date.now())); if (focus) { d.tabIndex = -1; d.focus({ preventScroll: true }); } };
   function alerts() {
+    window.hgGrouped('grouped', data.grouped);
     const key = JSON.stringify([data.alerts, data.alertTotal, data.expected]); if (key === alertKey) return; alertKey = key; // leave buttons alone while nothing changed
+    const held = document.activeElement && document.activeElement.classList.contains('hit');
     const p = empty('alerts', data.alerts.length ? null : data.expected.items.some((x) => x.seen) ? 'Nothing unexpected since monitoring started.' : 'No alerts since monitoring started.');
-    for (const a of data.alerts) { const d = el(p, 'div', null, 'al'); el(d, 'div', `${sev[a.severity]} · ${clock(a.last)}${a.count > 1 ? ` · seen ${a.count} times` : ''}`, `sev ${a.severity}`); el(d, 'b', a.title); if (a.about) el(d, 'p', a.about); el(d, 'p', a.detail, 'mut'); window.hgAskButtons(d, a); }
+    for (const a of data.alerts) { const d = el(p, 'div', null, 'al'); if (a.ref) d.dataset.ref = a.ref; if (a.ref && a.ref === hit.ref && Date.now() < hit.until) mark(d, held); el(d, 'div', `${sev[a.severity]} · ${clock(a.last)}${a.count > 1 ? ` · seen ${a.count} times` : ''}`, `sev ${a.severity}`); el(d, 'b', a.title); if (a.about) el(d, 'p', a.about); el(d, 'p', a.detail, 'mut'); window.hgAskButtons(d, a); }
     if (data.alertTotal > data.alerts.length) el(p, 'p', `${data.alertTotal - data.alerts.length} more not shown.`, 'mut');
     window.hgExpected(data.expected);
   }
@@ -71,10 +74,19 @@
     keep('live', live); keep('open', () => table('open', ['Port', 'Program', 'Listening on', 'Path'], data.open.map((x) => [x.port, x.process || 'Not visible', /^(0\.0\.0\.0|::|\*)$/.test(x.address) ? 'All networks' : x.address, x.exe]), 'No open ports seen.'));
   }
   async function refresh() { if ($('dashboard').hidden || document.hidden) return; try { data = await call('monitor_read'); draw(); } catch (e) { if (e.message !== wasError) say(e.message); wasError = e.message; } }
+  // A click on a notification: show that alert, or the list if it was about several.
+  async function wanted() {
+    let w; try { w = await call('alert_wanted'); } catch { return; } if (!w) return;
+    for (const d of document.querySelectorAll('dialog[open]')) d.close(); pick('dashboard'); await refresh();
+    const d = w.ref ? [...$('alerts').querySelectorAll('.al')].find((x) => x.dataset.ref === w.ref) : $('alerts').querySelector('.al.high, .al') || $('alerts');
+    if (!d) { say('That alert is no longer listed. It may have been cleared or marked as expected.'); return; }
+    $('alerts').closest('.panel').scrollIntoView({ block: 'center' }); d.scrollIntoView({ block: 'nearest' }); hit = { ref: d.dataset.ref || null, until: Date.now() + 8000 }; mark(d, true);
+  }
+  window.homeguard.onOpen(wanted);
   $('pause').onclick = async () => { await call(data && data.running ? 'monitor_stop' : 'monitor_start'); refresh(); };
   $('clear').onclick = async () => { await call('monitor_clear'); refresh(); };
   $('copyAll').onclick = () => window.hgAsk(data ? data.alerts : [], false); $('askAll').onclick = () => window.hgAsk(data ? data.alerts : [], true);
   $('range').onchange = draw; $('filter').oninput = () => data && live(); window.addEventListener('resize', draw);
   document.addEventListener('visibilitychange', refresh); window.refreshDashboard = refresh;
-  call('monitor_start').then(refresh, (e) => say(e.message)); setInterval(refresh, 2500);
+  call('monitor_start').then(refresh, (e) => say(e.message)).then(wanted); setInterval(refresh, 2500);
 })();

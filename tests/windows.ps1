@@ -70,6 +70,34 @@ Install $New; Check 'nothing old is left' (Wait-For { (Mine).Count -eq 0 } 5) (N
 Start-App '--background' | Out-Null; Check 'starts' (Wait-For { (Mine | Where-Object Name -in 'powershell.exe', 'homeguard-link.exe').Count -eq 2 } 40) (Names); Start-Sleep 4; Check 'no window' ((Windows).Count -eq 0)
 $q = Start-Process $exe '--quit' -PassThru; Check '--quit returns' ($q.WaitForExit(20000)); Check 'nothing is left after quitting' (Wait-For { (Mine).Count -eq 0 } 3) "after $script:took s $(Names)"
 
+'== Notifications'
+function Toasts { powershell.exe -NoProfile -Command '[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]; try { [Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory("io.github.telieou-source.homeguard") | ForEach-Object { $_.Content.GetXml() } } catch { "ERROR $($_.Exception.Message)" }' }
+$lnk = (New-Object -ComObject Shell.Application).Namespace("$env:ProgramData\Microsoft\Windows\Start Menu\Programs").ParseName('HomeGuard.lnk'); "  Start menu entry: $($lnk.Name), known to Windows as $($lnk.ExtendedProperty('System.AppUserModel.ID'))"; Check 'the Start menu entry carries the name that notifications use' ($lnk.ExtendedProperty('System.AppUserModel.ID') -eq 'io.github.telieou-source.homeguard')
+Start-App | Out-Null; [void](Wait-For { (Windows).Count -eq 1 } 60); "  settings: $(Page "homeguard.call('settings_read').then(r => JSON.stringify(r.data))")"
+Page "homeguard.call('notify_try').then(r => r.ok)" | Out-Null; Start-Sleep 4; $x = Toasts; Check 'a test notification reaches Windows' ("$x" -match 'HomeGuard notifications work') "$x $(Page "homeguard.call('settings_read').then(r => r.data.notifyProblem)")"; Shot 'notification-test'
+# A program whose signature no longer fits its file, which HomeGuard rates High: a copy of Node with one harmless text changed.
+$bad = "$env:TEMP\secret-name.exe"; $b = [IO.File]::ReadAllBytes((Get-Command node).Source); $s = [Text.Encoding]::ASCII.GetString($b, 0, 400); $i = $s.IndexOf('This program'); $b[$i] = [byte][char]'t'; [IO.File]::WriteAllBytes($bad, $b); "  signature: $((Get-AuthenticodeSignature $bad).Status)"
+Close-Window; [void](Wait-For { (Windows).Count -eq 0 }); $p = Start-Process $bad '-e "require(`net`).connect(443, `github.com`); setTimeout(() => {}, 60000)"' -PassThru -WindowStyle Hidden; Start-Sleep 25
+$high = Page "homeguard.call('monitor_read').then(r => r.data.alerts.filter(a => a.severity === 'high').map(a => a.title).join())"; $x = "$(Toasts)"; Check 'a High alert gives a notification' ($x -match 'New High alert') "alert: $high | $x"; Check 'it names neither program nor address' ($high -match 'secret-name' -and $x -notmatch 'secret|\d+\.\d+\.\d+') ; Shot 'notification-high'
+$n = ([regex]::Matches($x, 'New High alert')).Count; Start-Sleep 70; Check 'told once' (([regex]::Matches("$(Toasts)", 'New High alert')).Count -eq $n); Stop-Process -Id $p.Id -Force
+New-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.telieou-source.homeguard' -Force | New-ItemProperty -Name Enabled -Value 0 -PropertyType DWord | Out-Null; $w = Page "homeguard.call('settings_read').then(r => r.data.notifyProblem)"; Check 'says when Windows blocks them' ($w -match 'turned off for HomeGuard') $w; Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings\io.github.telieou-source.homeguard' -Recurse
+[void](Start-Process $exe '--quit' -PassThru).WaitForExit(20000)
+
+'== The Claude connector, run from another folder'
+$copy = "$env:TEMP\connector"; Copy-Item server $copy -Recurse
+function Connector { $in = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"security_check"}}'; $q = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{ FileName = (Get-Command node).Source; Arguments = "`"$copy\index.js`""; RedirectStandardInput = $true; RedirectStandardOutput = $true; UseShellExecute = $false }); for ($k = 0; $k -lt 4; $k++) { $q.StandardInput.WriteLine($in); $o = ($q.StandardOutput.ReadLine() | ConvertFrom-Json).result.content[0].text | ConvertFrom-Json; if ($o.findings) { break } }; $q.Kill(); $o }
+# The real helper, which opens real connections to Tailscale's servers without signing in to anything.
+function Helper($file, $name) { $i = [Diagnostics.ProcessStartInfo]@{ FileName = $file; Arguments = "-dir `"$env:TEMP\$name`" -port 47801 -name homeguard-test"; RedirectStandardInput = $true; RedirectStandardOutput = $true; UseShellExecute = $false }; $q = [Diagnostics.Process]::Start($i); $q.StandardInput.WriteLine([Convert]::ToBase64String([byte[]](1..32))); $q }
+$far = "$env:TEMP\homeguard-link.exe"; Copy-Item $link $far; $h1 = Helper $link 'h1'; $h2 = Helper $far 'h2'; Start-Sleep 12
+$tcp = @(Get-NetTCPConnection -OwningProcess $h1.Id -State Established -ErrorAction SilentlyContinue | Where-Object RemoteAddress -notmatch '^(127\.|::1)'); $udp = @(Get-NetUDPEndpoint -OwningProcess $h1.Id | ForEach-Object LocalPort | Sort-Object -Unique)
+$o = Connector; $t = @($o.findings | Where-Object title -match 'homeguard-link' | ForEach-Object evidence); "  connections of the installed helper: $($tcp.Count), findings about a helper: $($t -join ' | ')"
+Check 'the installed helper was online during the check' ($tcp.Count -gt 0); Check 'the connector does not report the installed helper' (-not ($t -match [regex]::Escape($link))); Check 'a copy elsewhere is reported' ([bool]($t -match 'Temp'))
+$h1.StandardInput.Close(); $said = $h1.StandardOutput.ReadToEnd() -split "`n" | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json }; $h2.StandardInput.Close(); [void]$h1.WaitForExit(8000); [void]$h2.WaitForExit(8000)
+$open = @($said | Where-Object socket | ForEach-Object socket | Where-Object remote | ForEach-Object { "$($_.port)|$($_.remote -replace '[\[\]]')" }); $miss = @($tcp | Where-Object { $open -notcontains "$($_.LocalPort)|$($_.RemoteAddress):$($_.RemotePort)" }); $ports = @($said | Where-Object udp | ForEach-Object udp | Sort-Object -Unique)
+Check 'the helper reports every connection Windows lists for it' ($miss.Count -eq 0) "reported $($open.Count)"; Check 'and its UDP ports' ($udp.Count -gt 0 -and -not ($ports | Where-Object { $udp -notcontains $_ })) "helper $($ports -join ',') Windows $($udp -join ',')"
+$s = @($o.findings | Where-Object title -match '^HomeGuard starts when'); Check 'the connector names the sign-in entry as HomeGuards own' ($s.Count -eq 1 -and $s[0].severity -eq 'info' -and -not ($o.findings | Where-Object title -match 'startup program: HomeGuard')) "$($s.title)"
+"  not checked: $(($o.notChecked | ForEach-Object { "$($_.check): $($_.reason)" }) -join ' | ')"
+
 '== Detection after a sign-in start (with a stand-in for Suricata and Npcap)'
 function Dog { @(Get-Process suricata -ErrorAction SilentlyContinue).Count }
 function Ids { Page "homeguard.call('ids_read').then(r => r.data.state + ' | ' + r.data.message)" }

@@ -8,7 +8,7 @@ const https = require('https');
 const net = require('net');
 const os = require('os');
 const path = require('path');
-const { isLan } = require('./link');
+const { isLan } = require('./link'); const { summary } = require('./own-traffic');
 
 const PORT = 47801; const CODE_MS = 10 * 60000; const TRIES = 5; const DAY = 864e5; const KEEP = 180 * DAY;
 const PAGE = path.join(__dirname, '..', 'app', 'phone');
@@ -57,7 +57,7 @@ function view({ home, monitor, ids, name, version }) {
     name, version, at: Date.now(), network: home.net ? home.net.cidr : null, watching: !!home.home, message: home.message || '',
     now: pick(monitor.now, ['down', 'up', 'conns', 'internet', 'programs', 'open', 'alerts']), monitoring: !!monitor.running,
     ids: { on: !!ids && ids.state === 'on', alerts: ids ? ids.total || 0 : 0 },
-    alerts: monitor.alerts.slice(0, 50).map((a) => pick(a, ['severity', 'title', 'detail', 'first', 'last', 'count'])), alertTotal: monitor.alertTotal,
+    alerts: [...monitor.alerts.slice(0, 50), ...summary(monitor.grouped || [])].map((a) => pick(a, ['severity', 'title', 'detail', 'first', 'last', 'count'])), alertTotal: monitor.alertTotal,
     devices: home.devices.map((d) => pick(d, ['title', 'ip', 'maker', 'online', 'known', 'self', 'router', 'first', 'last'])),
     links: home.links.map((l) => ({ ...pick(l, ['name', 'kind', 'error', 'ok', 'idsOn', 'alerts']), now: l.now ? pick(l.now, ['down', 'up', 'conns']) : null })),
     traffic: home.traffic.map((t) => ({ sensor: t.sensor, on: !!t.on, devices: t.devices.slice(0, 50).map((d) => ({ ...pick(d, ['title', 'down', 'up', 'flows', 'last']), ip: d.ips[0] || null })) })),

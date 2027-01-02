@@ -64,7 +64,8 @@ function analyse(snap, now, h) {
   }
   h.shared(s, add);
   const look = (items, kind, text, advice) => { const seen = new Set(); for (const x of items || []) { const q = x.enabled !== false && suspicion(x, snap.platform); const e = text(x); if (q && !seen.has(e)) { seen.add(e); add(q.severity, 'I', `${kind}: ${x.display || x.name || x.process || 'unknown program'}`, `${e}. Listed because ${q.why}.`, advice); } } };
-  look(s.startup && s.startup.items, 'Check startup program', (x) => `${x.location}: ${x.command}`, 'If you do not recognise it, look it up before removing it.');
+  if (s.startup && s.startup.items.some((x) => x.ours && x.enabled !== false)) h.ownStartNote(add);
+  look(s.startup && s.startup.items.filter((x) => !x.ours), 'Check startup program', (x) => `${x.location}: ${x.command}`, 'If you do not recognise it, look it up before removing it.');
   look(s.tasks && s.tasks.items, 'Check scheduled task', (x) => `${x.path} ${x.command}`, 'If you do not recognise it, look it up before removing it.');
   look(s.services && s.services.items, 'Check service', (x) => x.command, 'Look up the program before changing it.');
   if (s.network) {

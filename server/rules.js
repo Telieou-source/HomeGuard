@@ -36,6 +36,10 @@ const days = (iso, now) => (iso ? Math.floor((now - Date.parse(iso)) / 864e5) : 
 const samePath = (a, b) => { const P = /^[a-z]:|\\/i.test(b) ? path.win32 : path.posix; const n = (x) => (P === path.win32 ? P.normalize(x).toLowerCase() : P.normalize(x)); return n(a) === n(b); };
 const ownUnsigned = (x, own) => !!own && !!x.exe && (x.sig === 'NotSigned' || x.sig === 'AdHoc') && samePath(x.exe, own);
 
+// HomeGuard's own "Start HomeGuard when I sign in": the installed program with exactly that one option, and no other.
+const ownStart = (x, self) => { if (!self || !ownUnsigned(x, self)) return false; const m = /^"([^"]+)" --background$/.exec(x.command || ''); return !!m && samePath(m[1], self); };
+const ownStartNote = (add) => add('info', 'E', 'HomeGuard starts when you sign in', "This is HomeGuard's own setting, for the installed program.", 'To change it, open HomeGuard > Settings.');
+
 function suspicion(x) {
   if (RISKY_CMD.test(x.command || '')) return { severity: 'high', why: 'its command hides or downloads code when it runs' };
   if (x.sig === 'HashMismatch') return { severity: 'high', why: 'its file was changed after it was signed' };
@@ -62,7 +66,7 @@ function shared(s, add) {
 
 function analyse(snap, now = Date.now()) {
   if (snap.platform === 'darwin' || snap.platform === 'linux') {
-    const u = require('./rules-unix').analyse(snap, now, { shared, isPublicIp, loopback });
+    const u = require('./rules-unix').analyse(snap, now, { shared, isPublicIp, loopback, ownStartNote });
     return { findings: bySeverity(u.out), notChecked: u.notChecked };
   }
   const out = [];
@@ -73,6 +77,15 @@ function analyse(snap, now = Date.now()) {
 
   const av = (s.products && s.products.antivirus) || [];
   const otherAv = av.filter((a) => a.enabled && !/defender/i.test(a.name)).map((a) => a.name);
+  // Windows stops Defender when another antivirus takes over, and then refuses questions about it. Without another one, that is a serious problem.
+  const stopped = (k) => { const v = snap.sections[k]; return !!v && !v.ok && /0x800106ba|0x80070422|0x800106b9/i.test(v.error); }; const off = ['defender', 'threats', 'exclusions'].some(stopped) || (!!s.defender && s.defender.serviceEnabled === false);
+  if (off) {
+    const why = otherAv.length ? `Microsoft Defender is stopped, because ${otherAv.join(' and ')} is the antivirus on this PC. Nothing to do here.` : s.products ? 'Microsoft Defender is stopped, and no other antivirus is turned on. See the findings.' : 'Microsoft Defender is stopped, and other antivirus programs could not be listed. See the findings.';
+    for (const n of notChecked) if (stopped(n.check)) n.reason = why;
+    if (!otherAv.length && !(s.defender && !s.defender.realtime)) { const idle = av.filter((a) => !/defender/i.test(a.name)).map((a) => a.name);
+      if (s.products) add('high', 'E', 'No active antivirus', `The Microsoft Defender service is stopped, and ${idle.length ? `${idle.join(' and ')} is registered but turned off` : 'no other antivirus is registered'}.`, `Turn ${idle.length ? `${idle.join(' or ')} on, or remove it and turn` : ''} Microsoft Defender on in Windows Security > Virus & threat protection.`.replace('Turn  ', 'Turn '));
+      else add('high', 'I', 'Microsoft Defender is stopped', 'Other antivirus programs could not be listed.', 'Confirm another antivirus is running, or turn Defender on in Windows Security.'); }
+  }
   if (s.defender) {
     const d = s.defender;
     if (!d.realtime && !otherAv.length) {
@@ -118,6 +131,7 @@ function analyse(snap, now = Date.now()) {
   }
   shared(s, add);
   for (const x of (s.startup && s.startup.items) || []) {
+    if (x.ours && x.enabled) { ownStartNote(add); continue; }
     const q = x.enabled && suspicion(x);
     if (q) add(q.severity, 'I', `Check startup program: ${x.name}`, `${x.location}: ${x.command}. Listed because ${q.why}.`, 'If you do not recognise it, stop it starting.', /RunOnce/.test(x.location) ? undefined : 'disable_startup', x.id);
   }
@@ -180,4 +194,4 @@ function diff(before, after) {
 // A full list makes room by dropping its least serious entry, the oldest of those, so a flood of small alerts cannot push out a big one.
 function leastOf(map) { const o = { high: 0, medium: 1, low: 2, info: 3 }; let least = null; for (const e of map) if (!least || o[e[1].severity] > o[least[1].severity]) least = e; return least; }
 
-module.exports = { ownUnsigned, leastOf, analyse, facts, diff, isPublicIp, isRogueDns, suspicion };
+module.exports = { ownUnsigned, ownStart, leastOf, analyse, facts, diff, isPublicIp, isRogueDns, suspicion };

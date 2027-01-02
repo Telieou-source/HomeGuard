@@ -18,7 +18,7 @@
     <div class="grid two">
       <div class="panel"><div class="ph"><h2>Network traffic</h2><div class="legend"><span><i class="k down"></i>Download</span><span><i class="k up"></i>Upload</span></div></div>
         <div id="chart"></div><details class="plain"><summary>Show as a table</summary><div class="scroll" id="chartTable"></div></details></div>
-      <div class="panel"><div class="ph"><h2>Alerts</h2><span class="acts"><button id="copyAll" class="small">Copy all</button><button id="askAll" class="small">Ask AI</button><button id="clear" class="small">Clear monitor</button></span></div><div id="alerts"></div><div id="expected"></div></div>
+      <div class="panel"><div class="ph"><h2>Alerts</h2><span class="acts"><button id="copyAll" class="small">Copy all</button><button id="askAll" class="small">Ask AI</button><button id="clear" class="small">Clear monitor</button></span></div><div id="alerts"></div><div id="grouped"></div><div id="expected"></div></div>
     </div>
     <div class="grid three">
       <div class="panel"><h2>Most active programs</h2><p class="mut">New connections since monitoring started</p><div id="programs"></div></div>
@@ -52,7 +52,7 @@
     <div class="bar"><span id="idsState" role="status"></span><span class="sp"></span><label id="idsNetBox">Network <select id="idsNet"></select></label><button id="idsTest">Test detection</button><button id="idsRules">Get rules</button><button id="idsGo" class="main">Start detection</button></div>
     <div id="idsMsg" class="note" hidden></div>
     <div id="idsSetup" class="panel" hidden></div>
-    <div class="panel"><div class="ph"><h2>Alerts</h2><span class="acts"><button id="idsCopy" class="small">Copy all</button><button id="idsAsk" class="small">Ask AI</button><button id="idsClear" class="small">Clear</button></span></div><div class="scroll tall" id="idsAlerts"></div></div>
+    <div class="panel"><div class="ph"><h2>Alerts</h2><span class="acts"><button id="idsCopy" class="small">Copy all</button><button id="idsAsk" class="small">Ask AI</button><button id="idsClear" class="small">Clear</button></span></div><div class="scroll tall" id="idsAlerts"></div><div id="idsGrouped"></div></div>
     <div class="panel"><h2>Names seen on the network</h2><p class="mut">Sites and services looked up (DNS) or contacted (TLS, HTTP), newest first.</p><div class="scroll tall" id="idsNames"></div></div>
     <p class="mut">Detection by <b>Suricata</b> with the free Emerging Threats Open rules. It compares this computer's traffic with known attack patterns while HomeGuard is running. It warns but does not block, and it cannot read inside encrypted traffic. An alert is a reason to look, not proof of an attack. Its log is deleted when detection stops, or the next time HomeGuard starts.</p>
   </section>
@@ -78,6 +78,9 @@
     <label class="chk"><input type="radio" name="close" value="ask"> Ask me next time</label>
     <p class="mut">In the background, everything that is on keeps working, including your phone. Click the HomeGuard icon to open the window again.</p>
     <p id="setTray" hidden>This desktop has no place for HomeGuard's icon, so closing the window always quits.</p></fieldset>
+  <fieldset><legend>Notifications</legend><label class="chk"><input type="checkbox" id="setNotify"> Show a notification for each new High alert</label>
+    <p class="mut">Each alert is told once, and several together as one. Not for alerts you marked as Expected, or while you are looking at HomeGuard. They can show on the lock screen, so they leave out addresses and names.</p>
+    <p id="setNotifyWhy" class="medium" role="status"></p><p><button type="button" id="setNotifyTry" class="small">Show a test notification</button></p></fieldset>
   <fieldset><legend>Starting</legend><label class="chk"><input type="checkbox" id="setLogin"> Start HomeGuard when I sign in</label>
     <p class="mut">It starts in the background, without opening the window. If intrusion detection was on, it comes back on by itself. If it was off, it stays off.</p>
     <p id="setLoginWhy" hidden>This works only in the installed app.</p></fieldset>

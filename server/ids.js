@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
 const net = require('net');
-const { isLan } = require('./link'); const { leastOf } = require('./rules');
+const { normalRule } = require('./own-traffic'); const { isLan } = require('./link'); const { leastOf } = require('./rules');
 
 const WIN = process.platform === 'win32';
 const SEV = { 1: 'high', 2: 'medium', 3: 'low' };
@@ -142,7 +142,7 @@ const ownNow = () => new Set(Object.values(os.networkInterfaces()).flat().filter
 
 // Turns Suricata's events into what the page shows.
 class Events {
-  constructor(onName = () => {}, { names = true, isHome = isLan, now = Date.now, own = ownNow, deviceOf = () => null } = {}) { this.now = now; this.own = own; this.ownAt = 0; this.deviceOf = deviceOf; this.variants = new Map(); this.onName = onName; this.keepNames = names; this.isHome = isHome; this.devices = new Map(); this.sigs = new Map(); this.names = []; this.total = 0; this.seen = { dns: 0, tls: 0, http: 0 }; }
+  constructor(onName = () => {}, { names = true, isHome = isLan, now = Date.now, own = ownNow, deviceOf = () => null, link = null } = {}) { this.link = link; this.held = []; this.now = now; this.own = own; this.ownAt = 0; this.deviceOf = deviceOf; this.variants = new Map(); this.onName = onName; this.keepNames = names; this.isHome = isHome; this.devices = new Map(); this.sigs = new Map(); this.names = []; this.total = 0; this.seen = { dns: 0, tls: 0, http: 0 }; }
   name(t, kind, name, ip, src) {
     if (!name || !this.keepNames) return; name = String(name).slice(0, 255);
     const last = this.names.find((x) => x.name === name && x.kind === kind); if (last) { last.count++; last.t = t; this.names.splice(this.names.indexOf(last), 1); this.names.unshift(last); return; }
@@ -152,19 +152,25 @@ class Events {
   device(t, e) {
     if (!this.mine || t - this.ownAt > 10000) { this.mine = this.own(); this.ownAt = t; }
     const src = this.isHome(e.src_ip) || this.mine.has(e.src_ip); const ip = src ? e.src_ip : this.isHome(e.dest_ip) || this.mine.has(e.dest_ip) ? e.dest_ip : e.src_ip; const from = ip === e.src_ip;
-    if (this.mine.has(ip)) return { key: 'self', title: 'this computer', port: from ? e.src_port : e.dest_port, remote: from ? e.dest_ip : e.src_ip };
+    if (this.mine.has(ip)) return { key: 'self', title: 'this computer', port: from ? e.src_port : e.dest_port, remote: from ? e.dest_ip : e.src_ip, there: from ? e.dest_port : e.src_port };
     const mac = e.ether && (from ? e.ether.src_mac : e.ether.dest_mac); const k = this.deviceOf(ip, mac ? String(mac).toLowerCase() : null); return k || (mac ? { key: `mac:${String(mac).toLowerCase()}`, title: ip } : { key: `ip:${ip}`, title: ip || 'an unknown device' });
   }
-  line(l) {
+  release(t = this.now()) { const due = []; this.held = this.held.filter((h) => { if (h.until > t) return true; due.push(h.l); return false; }); for (const l of due) this.line(l, true); }
+  line(l, late = false) {
+    if (!late && this.held.length) this.release();
     let e; try { e = JSON.parse(l); } catch { return; }
     const t = this.now(); // events are read within seconds; Suricata on Windows can write the wrong UTC offset
     if (e.event_type === 'alert' && e.alert) {
-      const a = e.alert; this.total++; const rule = `${a.gid || 1}:${a.signature_id}`; const dev = this.device(t, e);
+      const a = e.alert; const severity = a.signature_id === 9000001 || informational(a) ? 'info' : office(a) ? 'low' : SEV[a.severity] || 'info';
+      // Normal traffic of HomeGuard's own link, if the helper says this connection is its own. Its word can arrive just after the alert, so one that could be is held for a few seconds.
+      let group = '';
+      if (this.link && this.link.active && normalRule(a, severity)) { const d = this.device(t, e); if (d.key === 'self') { const c = { proto: e.proto, here: d.port, remote: d.remote, there: d.there }; if (this.link.owns(c)) group = 'link'; else if (!late) { this.held.push({ l, until: t + 5000 }); if (this.held.length > 2000) this.release(Infinity); return; } } }
+      this.total++; const rule = `${a.gid || 1}:${a.signature_id}`; const dev = this.device(t, e);
       let site = (e.tls && e.tls.sni) || (e.http && e.http.hostname) || (e.dns && ((e.dns.query && e.dns.query[0] && e.dns.query[0].rrname) || (e.dns.queries && e.dns.queries[0] && e.dns.queries[0].rrname) || e.dns.rrname)) || null; if (site) site = String(site).toLowerCase().slice(0, 255);
       // One line per rule, device and site, so each can be marked on its own. After 12 sites the rest share a line.
-      const group = `${rule}|${dev.key}`; let key = `${group}|${site || ''}`; let s = this.sigs.get(key); let many = false;
-      if (!s && site) { const n = this.variants.get(group) || 0; if (n >= 12) { many = true; key = `${group}|*`; s = this.sigs.get(key); } else { this.variants.set(group, n + 1); if (this.variants.size > 5000) this.variants.delete(this.variants.keys().next().value); } }
-      if (!s) { s = { rule, sid: a.signature_id, title: String(a.signature || 'Unnamed rule').slice(0, 300), category: a.category || '', about: a.signature_id === 9000001 ? '' : about(a.category), severity: a.signature_id === 9000001 || informational(a) ? 'info' : office(a) ? 'low' : SEV[a.severity] || 'info', first: t, count: 0, site: many ? null : site, device: dev.key }; this.sigs.set(key, s); if (this.sigs.size > 1000) { const [k, old] = leastOf(this.sigs); this.sigs.delete(k); if (old.site) { const g = `${old.rule}|${old.device}`; const n = this.variants.get(g) - 1; if (n > 0) this.variants.set(g, n); else this.variants.delete(g); } } }
+      const base = `${rule}|${dev.key}|${group}`; let key = `${base}|${site || ''}`; let s = this.sigs.get(key); let many = false;
+      if (!s && site) { const n = this.variants.get(base) || 0; if (n >= 12) { many = true; key = `${base}|*`; s = this.sigs.get(key); } else { this.variants.set(base, n + 1); if (this.variants.size > 5000) this.variants.delete(this.variants.keys().next().value); } }
+      if (!s) { s = { rule, sid: a.signature_id, title: String(a.signature || 'Unnamed rule').slice(0, 300), category: a.category || '', about: a.signature_id === 9000001 ? '' : about(a.category), severity, group, first: t, count: 0, site: many ? null : site, device: dev.key }; this.sigs.set(key, s); if (this.sigs.size > 1000) { const [k, old] = leastOf(this.sigs); this.sigs.delete(k); if (old.site) { const g = `${old.rule}|${old.device}|${old.group}`; const n = this.variants.get(g) - 1; if (n > 0) this.variants.set(g, n); else this.variants.delete(g); } } }
       const ep = (ip, p) => (p ? (String(ip).includes(':') ? `[${ip}]:${p}` : `${ip}:${p}`) : ip || 'unknown');
       Object.assign(s, { last: t, from: ep(e.src_ip, e.src_port), to: ep(e.dest_ip, e.dest_port), proto: e.app_proto && e.app_proto !== 'failed' ? e.app_proto : e.proto, name: site, deviceName: dev.title }); s.count++;
       if (dev.key === 'self') { s.port = dev.port; s.remote = dev.remote; s.fresh = true; }
@@ -183,7 +189,7 @@ class Events {
     if (!d.ips.includes(ip)) { d.ips.unshift(ip); d.ips.sort((a, b) => a.includes(':') - b.includes(':')); if (d.ips.length > 6) d.ips.pop(); }
     const a = +e.flow.bytes_toserver || 0; const b = +e.flow.bytes_toclient || 0; d.up += src ? a : b; d.down += src ? b : a; d.flows++; d.last = t;
   }
-  list() { const o = { high: 0, medium: 1, low: 2, info: 3 }; return [...this.sigs.values()].sort((x, y) => o[x.severity] - o[y.severity] || y.last - x.last); }
+  list() { if (this.held.length) this.release(); const o = { high: 0, medium: 1, low: 2, info: 3 }; return [...this.sigs.values()].sort((x, y) => o[x.severity] - o[y.severity] || y.last - x.last); }
 }
 
 // Follows a growing log file.
@@ -202,16 +208,16 @@ function follow(file, fromEnd, onLine) {
 
 // Adds the program behind alerts about this computer (HomeGuard sends the test lookup itself), and what marking an alert as expected would cover.
 const describe = (ev, who) => ev.list().map((s) => {
-  if (s.fresh && s.sid !== 9000001) { const p = who(s.port, s.remote); if (p) { s.program = p; if (p.sure) s.fresh = false; } }
+  if (s.fresh && s.sid !== 9000001 && !s.group) { const p = who(s.port, s.remote); if (p) { s.program = p; if (p.sure) s.fresh = false; } }
   const { rule, site, device, deviceName, port, remote, fresh, program: p, ...a } = s;
-  return { ...a, device: deviceName, program: s.sid === 9000001 ? (device === 'self' ? 'HomeGuard' : '') : p ? (p.sure ? `${p.name}${p.signer ? `, signed by ${p.signer}` : p.unsigned ? ', unsigned' : ''}` : `probably ${p.name} (it used the same address)`) : '', tune: s.sid === 9000001 ? null : { kind: 'ids', rule, device, deviceName, site } };
+  return { ...a, device: deviceName, program: s.group === 'link' ? "homeguard-link, HomeGuard's private link" : s.sid === 9000001 ? (device === 'self' ? 'HomeGuard' : '') : p ? (p.sure ? `${p.name}${p.signer ? `, signed by ${p.signer}` : p.unsigned ? ', unsigned' : ''}` : `probably ${p.name} (it used the same address)`) : '', tune: s.sid === 9000001 ? null : { kind: 'ids', rule, device, deviceName, site } };
 });
 // Asks a program to end, and ends it if it does not.
 const endProcess = (p, wait = 3000) => { p.kill(); setTimeout(() => { if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL'); }, wait).unref(); };
 
-function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who = () => null, deviceOf, tune = null, device = null, canCapture = WIN || process.getuid() === 0, flows = false, names = true } = {}) {
+function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who = () => null, deviceOf, link = null, tune = null, device = null, canCapture = WIN || process.getuid() === 0, flows = false, names = true } = {}) {
   const dir = path.join(dataDir, 'ids'); const F = (n) => path.join(dir, n); const LOG = F('eve.json');
-  const info = { exe: null, version: null }; const fresh = () => new Events(onName, { names, isHome, deviceOf }); let ev; let state = 'off'; let message = ''; let child = null; let timer = null; let chosen = ''; let note = ''; let started = null; let tail = []; let updating = false; let setupMissing = false; let stopping = null; let run = 0;
+  const info = { exe: null, version: null }; const fresh = () => new Events(onName, { names, isHome, deviceOf, link }); let ev; let state = 'off'; let message = ''; let child = null; let timer = null; let chosen = ''; let note = ''; let started = null; let tail = []; let updating = false; let setupMissing = false; let stopping = null; let run = 0;
   const rulesMeta = () => { try { return JSON.parse(fs.readFileSync(F('rules.json'), 'utf8')); } catch { return null; } };
   const sharedLog = () => (WIN ? null : ['/var/log/suricata/eve.json', '/opt/homebrew/var/log/suricata/eve.json', '/usr/local/var/log/suricata/eve.json'].find((f) => { try { fs.accessSync(f, fs.constants.R_OK); return Date.now() - fs.statSync(f).mtimeMs < 3600000; } catch { return false; } }));
   const detect = async () => { const exe = findSuricata(); if (exe !== info.exe || (exe && !info.version)) { info.exe = exe; info.version = exe && hasNpcap() ? await version(exe) : null; } };
@@ -295,10 +301,10 @@ function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who =
     clear() { ev = fresh(); },
     // One ordinary DNS lookup of a made-up name; a built-in rule looks for it.
     test() { message = 'Test sent. An alert called "HomeGuard test" should appear below within a few seconds.'; const r = new (require('dns').Resolver)({ timeout: 3000, tries: 1 }); r.resolve4(TEST_NAME, () => {}); },
-    alerts() { return state === 'on' || ev.total ? listed().map((a) => ({ about: a.about, tune: a.tune, severity: a.severity, title: `IDS: ${a.title}`, detail: `${a.from} to ${a.to}${a.name ? ` (${a.name})` : ''}${a.category ? `. ${a.category}` : ''}.${a.program ? ` Program on that computer: ${a.program}.` : ''}`, first: a.first, last: a.last, count: a.count })) : []; },
+    alerts() { return state === 'on' || ev.total ? listed().map((a) => ({ about: a.about, group: a.group, tune: a.tune, severity: a.severity, title: `IDS: ${a.title}`, detail: `${a.from} to ${a.to}${a.name ? ` (${a.name})` : ''}${a.category ? `. ${a.category}` : ''}.${a.program ? ` Program on that computer: ${a.program}.` : ''}`, first: a.first, last: a.last, count: a.count })) : []; },
     async read() {
-      if (state === 'off') await detect(); const list = tune ? tune.split(listed()) : listed(); const rules = rulesMeta();
-      return redact({ state, message, note, started, updating, platform: process.platform, installed: !!info.exe, version: info.version, npcap: hasNpcap(), shared: !!sharedLog(), root: !WIN && canCapture, rules, interfaces: interfaces(), chosen: interfaces().some((i) => i.address === chosen) ? chosen : '', total: ev.total, seen: ev.seen, signatures: list.length, alerts: list.slice(0, 200), names: ev.names.slice(0, 150), devices: [...ev.devices.values()].sort((a, b) => b.down + b.up - a.down - a.up).slice(0, 300) });
+      if (state === 'off') await detect(); const all = tune ? tune.split(listed()) : listed(); const list = all.filter((a) => !a.group); const rules = rulesMeta();
+      return redact({ state, message, note, started, updating, platform: process.platform, installed: !!info.exe, version: info.version, npcap: hasNpcap(), shared: !!sharedLog(), root: !WIN && canCapture, rules, interfaces: interfaces(), chosen: interfaces().some((i) => i.address === chosen) ? chosen : '', total: ev.total, seen: ev.seen, signatures: list.length, alerts: list.slice(0, 200), grouped: all.filter((a) => a.group), names: ev.names.slice(0, 150), devices: [...ev.devices.values()].sort((a, b) => b.down + b.up - a.down - a.up).slice(0, 300) });
     },
   };
 }
