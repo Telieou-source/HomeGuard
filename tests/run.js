@@ -317,7 +317,14 @@ Object.assign(tests, {
     const test = (x) => JSON.stringify({ event_type: 'alert', src_ip: '192.168.1.5', src_port: 5000, dest_ip: '192.168.1.1', dest_port: 53, proto: 'UDP', app_proto: 'dns', alert: { signature_id: 9000001, signature: 'HomeGuard test: detection is working', severity: 3 }, dns: { query: [{ rrname: IDS.TEST_NAME }] }, ...x });
     const e = new IDS.Events(() => {}, { own: () => new Set(['192.168.1.5']) }); e.line(test()); e.line(test({ src_ip: '192.168.1.9' })); e.line(test({ alert: { signature_id: 7, signature: 'x', severity: 3 } }));
     const wrong = () => ({ name: 'msedgewebview2', sure: false }); const l = IDS.describe(e, wrong); const of = (sid, dev) => l.find((a) => a.sid === sid && (a.device === 'this computer') === dev);
-    assert.strictEqual(of(9000001, true).program, 'HomeGuard'); assert.strictEqual(of(9000001, false).program, ''); assert.match(of(7, true).program, /^probably msedgewebview2/); assert(l.filter((a) => a.sid === 9000001).every((a) => a.tune === null));
+    assert.strictEqual(of(9000001, true).program, 'HomeGuard'); assert.strictEqual(of(9000001, false).program, ''); assert.match(of(7, true).program, /^unknown program/); assert(l.filter((a) => a.sid === 9000001).every((a) => a.tune === null));
+  },
+  'ids: a name lookup names a program only when it is certain'() {
+    const see = (x, p, more = []) => { const e = new IDS.Events(() => {}, { own: () => new Set(['192.168.1.5']) }); for (const y of [x, ...more]) e.line(JSON.stringify({ event_type: 'alert', src_ip: '192.168.1.5', src_port: 5000, dest_ip: '192.168.1.1', dest_port: 53, proto: 'UDP', alert: { signature_id: 7, signature: 'x', severity: 3 }, ...y })); const l = IDS.describe(e, () => p); assert(l.every((a) => !('lookup' in a))); return l[0].program; };
+    const guess = { name: 'DuckDuckGo.WebView, copilotapp', sure: false }; const sure = { name: 'nslookup', sure: true };
+    for (const x of [{ app_proto: 'dns' }, {}, { app_proto: 'dns', src_ip: '9.9.9.9', src_port: 53, dest_ip: '192.168.1.5', dest_port: 5000 }]) { assert.match(see(x, guess), /^unknown program/); assert.match(see(x, null), /^unknown program/); assert.match(see(x, sure), /^nslookup/); }
+    assert.match(see({ dest_port: 443, proto: 'TCP', app_proto: 'tls' }, guess), /^probably DuckDuckGo/); assert.match(see({ app_proto: 'tls', proto: 'TCP' }, guess), /^probably/); assert.match(see({ app_proto: 'failed' }, guess), /^probably/); // other traffic, also when it hides on the DNS port, keeps the hint
+    assert.strictEqual(see({ app_proto: 'dns', src_ip: '192.168.1.9' }, guess), ''); // another device: nothing about programs here
   },
   'export: the sites and the hiding choice start fresh each time the window opens'() {
     const mk = (x = {}) => ({ textContent: '', hidden: false, ...x }); const site = mk({ checked: true }); const $ = { export: mk({ showModal() { this.open = true; }, close() {} }), exMsg: mk(), exportOpen: mk(), exShow: mk(), exHide: mk({ checked: false }), exClose: mk(), exForm: mk(), exSave: mk(), exParts: { querySelector: (q) => (q === '[value=connections]' ? site : null) } };

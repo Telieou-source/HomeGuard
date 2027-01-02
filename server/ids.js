@@ -173,7 +173,7 @@ class Events {
       if (!s) { s = { rule, sid: a.signature_id, title: String(a.signature || 'Unnamed rule').slice(0, 300), category: a.category || '', about: a.signature_id === 9000001 ? '' : about(a.category), severity, group, first: t, count: 0, site: many ? null : site, device: dev.key }; this.sigs.set(key, s); if (this.sigs.size > 1000) { const [k, old] = leastOf(this.sigs); this.sigs.delete(k); if (old.site) { const g = `${old.rule}|${old.device}|${old.group}`; const n = this.variants.get(g) - 1; if (n > 0) this.variants.set(g, n); else this.variants.delete(g); } } }
       const ep = (ip, p) => (p ? (String(ip).includes(':') ? `[${ip}]:${p}` : `${ip}:${p}`) : ip || 'unknown');
       Object.assign(s, { last: t, from: ep(e.src_ip, e.src_port), to: ep(e.dest_ip, e.dest_port), proto: e.app_proto && e.app_proto !== 'failed' ? e.app_proto : e.proto, name: site, deviceName: dev.title }); s.count++;
-      if (dev.key === 'self') { s.port = dev.port; s.remote = dev.remote; s.fresh = true; }
+      if (dev.key === 'self') { s.port = dev.port; s.remote = dev.remote; s.fresh = true; s.lookup = e.app_proto === 'dns' || (!e.app_proto && dev.there === 53); }
     } else if (e.event_type === 'flow' && e.flow) this.flow(t, e);
     else if (e.event_type === 'dns' && e.dns) {
       const d = e.dns; const q = d.rrname || (d.queries && d.queries[0] && d.queries[0].rrname);
@@ -206,11 +206,15 @@ function follow(file, fromEnd, onLine) {
   return read;
 }
 
+// A name lookup goes to the DNS server, which every program shares, and the system often sends it for them. So programs seen with that address say
+// nothing about who asked, and only an exact match names one.
+const UNKNOWN = 'unknown program (the system often sends lookups for other programs)';
+
 // Adds the program behind alerts about this computer (HomeGuard sends the test lookup itself), and what marking an alert as expected would cover.
 const describe = (ev, who) => ev.list().map((s) => {
-  if (s.fresh && s.sid !== 9000001 && !s.group) { const p = who(s.port, s.remote); if (p) { s.program = p; if (p.sure) s.fresh = false; } }
-  const { rule, site, device, deviceName, port, remote, fresh, program: p, ...a } = s;
-  return { ...a, device: deviceName, program: s.group === 'link' ? "homeguard-link, HomeGuard's private link" : s.sid === 9000001 ? (device === 'self' ? 'HomeGuard' : '') : p ? (p.sure ? `${p.name}${p.signer ? `, signed by ${p.signer}` : p.unsigned ? ', unsigned' : ''}` : `probably ${p.name} (it used the same address)`) : '', tune: s.sid === 9000001 ? null : { kind: 'ids', rule, device, deviceName, site } };
+  if (s.fresh && s.sid !== 9000001 && !s.group) { const p = who(s.port, s.remote); if (p && (p.sure || !s.lookup)) { s.program = p; if (p.sure) s.fresh = false; } }
+  const { rule, site, device, deviceName, port, remote, fresh, lookup, program: p, ...a } = s;
+  return { ...a, device: deviceName, program: s.group === 'link' ? "homeguard-link, HomeGuard's private link" : s.sid === 9000001 ? (device === 'self' ? 'HomeGuard' : '') : p ? (p.sure ? `${p.name}${p.signer ? `, signed by ${p.signer}` : p.unsigned ? ', unsigned' : ''}` : `probably ${p.name} (it used the same address)`) : lookup ? UNKNOWN : '', tune: s.sid === 9000001 ? null : { kind: 'ids', rule, device, deviceName, site } };
 });
 // Asks a program to end, and ends it if it does not.
 const endProcess = (p, wait = 3000) => { p.kill(); setTimeout(() => { if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL'); }, wait).unref(); };

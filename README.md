@@ -286,8 +286,8 @@ Version 0.10.5, early software. Reports are welcome in [Issues](https://github.c
 |---|---|
 | Security check and dashboard | Windows; Linux in a test machine, not yet on a real desktop |
 | Running in the background | Windows 11, with a real sign-out and sign-in; Windows and Linux test machines, with updating and uninstalling on Windows; not yet on a Mac |
-| Notifications | Windows and Linux test machines; not yet on a Windows PC in daily use, or a Mac |
-| Private link's alerts on one line | Linux in a test machine, with Suricata and a stand-in server; not yet with a real Tailscale account |
+| Notifications | Windows 11, and Windows and Linux test machines; not yet on a Mac, or on the lock screen |
+| Private link's alerts on one line | Windows 11 with Suricata and a real Tailscale account; Linux in a test machine |
 | Intrusion detection | Windows with Suricata 8.0.9; Linux with Suricata 7.0.3 |
 | Home network, linking, sensor | A simulated network on Linux; not yet on a real switch or Raspberry Pi |
 | Phone page | A real iPhone; not yet a real Android phone |
