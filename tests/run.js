@@ -301,7 +301,7 @@ if (process.env.PWSH) tests['collector on stand-in data'] = async () => {
   const r = spawnSync(process.env.PWSH, ['-NoProfile', '-File', path.join(__dirname, 'mock.ps1'), '-Work', w], { encoding: 'utf8', env: { ...process.env, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1' } });
   let s; try { s = JSON.parse(r.stdout); } catch { throw new Error(r.stdout + r.stderr); }
   const bad = Object.entries(s.sections).filter(([, v]) => !v.ok).map(([k, v]) => `${k}: ${v.error}`); console.log('  not ok sections:', bad.join(' | '));
-  const x = s.sections; assert.strictEqual(x.services.data.items[0].exe, path.join(w, 'odd svc.exe')); assert.strictEqual(x.startup.data.items[0].enabled, false); assert.strictEqual(x.tasks.data.total, 2); assert.strictEqual(x.tasks.data.items.length, 1);
+  const x = s.sections; assert.strictEqual(path.normalize(x.services.data.items[0].exe), path.join(w, 'odd svc.exe')); assert.strictEqual(x.startup.data.items[0].enabled, false); assert.strictEqual(x.tasks.data.total, 2); assert.strictEqual(x.tasks.data.items.length, 1);
   assert(Array.isArray(x.dns.data.servers) && x.dns.data.servers.length === 1); assert.strictEqual(x.remote.data.smb1, null); assert(Array.isArray(x.threats.data.items)); assert(!x.exclusions.ok && !x.wmi.ok && x.newServices.ok);
   const c = createCore({ collect: async () => s }); console.log('  findings:', (await c.call('security_check', {})).findings.map((f) => `${f.severity} ${f.title}`).join(' | ')); fs.rmSync(w, { recursive: true });
 };
