@@ -41,6 +41,7 @@ Check 'link: allowed at home only' ((Rules $link) -eq 'Allow/Private; Allow/Priv
 '== Closing the window'
 Start-App | Out-Null; Check 'window opens' (Wait-For { (Windows).Count -eq 1 } 60); Check 'page answers' ((Page "document.title") -eq 'HomeGuard')
 "  settings: $(Page "homeguard.call('settings_read').then(r => JSON.stringify(r))")"
+$c = Page "homeguard.call('security_check', { fresh: true }).then(r => r.ok && r.data.findings ? 'findings ' + r.data.findings.length + ', not checked ' + r.data.notChecked.map(x => x.check).join() : JSON.stringify(r))"; Check 'security check works' ($c -like 'findings*') $c
 Check 'monitor runs' (Wait-For { Mine | Where-Object Name -eq 'powershell.exe' } 30); "  monitor: $(Start-Sleep 12; Page "homeguard.call('monitor_read').then(r => JSON.stringify([r.data.running, r.data.error, r.data.now.conns]))")"
 Page "homeguard.call('phone_away', true).then(r => r.ok)" | Out-Null; Check 'private link runs' (Wait-For { Mine | Where-Object Name -eq 'homeguard-link.exe' } 30) (Names)
 Start-Sleep 5; Check 'no new firewall rule for the link' ((Rules $link) -eq 'Allow/Private; Allow/Private; Block/Public') (Rules $link)
