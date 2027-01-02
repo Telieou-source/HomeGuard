@@ -46,13 +46,20 @@ func pass(c net.Conn, to string) {
 	<-done
 }
 
+// Set before anything of Tailscale starts: no activity logs are sent to it, and the router is never asked for an open port (UPnP, NAT-PMP,
+// PCP). Without one, the link connects through the connections it makes itself, or through Tailscale's relays.
+func quietSettings() {
+	envknob.SetNoLogsNoSupport()
+	envknob.Setenv("TS_DISABLE_PORTMAPPER", "1")
+}
+
 func main() {
 	dir := flag.String("dir", "", "where this device's key is kept")
 	name := flag.String("name", "homeguard", "device name")
 	port := flag.Int("port", 47801, "port to pass on")
 	control := flag.String("control", "", "other control server")
 	flag.Parse()
-	envknob.SetNoLogsNoSupport() // no activity logs are sent to Tailscale
+	quietSettings()
 	log.SetOutput(io.Discard)
 	out := json.NewEncoder(os.Stdout)
 	fail := func(err error) { out.Encode(report{State: "Error", Error: err.Error()}); os.Exit(1) }

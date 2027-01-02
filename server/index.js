@@ -142,7 +142,10 @@ function createCore(opts = {}) {
       clearTimeout(timer);
       if (running) return { status: 'still running', next: 'Call security_check again (without fresh) for the result.' };
       if (lastError) throw lastError;
-      const { findings, notChecked } = R.analyse(shown);
+      // HomeGuard's own helper is left out of the findings, not of the details. Paths are compared before names are hidden.
+      const net = snap.sections.network; let seen = shown;
+      if (o.own && net && net.ok) { const rest = (k) => shown.sections.network.data[k].filter((_x, i) => !R.ownUnsigned(net.data[k][i], o.own)); seen = { ...shown, sections: { ...shown.sections, network: { ok: true, data: { ...shown.sections.network.data, established: rest('established'), listening: rest('listening') } } } }; }
+      const { findings, notChecked } = R.analyse(seen);
       const count = {}; for (const f of findings) count[f.severity] = (count[f.severity] || 0) + 1;
       return { note: NOTE, checkedAt: shown.at, count, findings, notChecked, limits: 'Settings and program inventory only: no file scan, no UDP, no router check. Not proof that the PC is clean.' };
     },

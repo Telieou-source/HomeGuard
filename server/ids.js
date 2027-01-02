@@ -211,7 +211,7 @@ const endProcess = (p, wait = 3000) => { p.kill(); setTimeout(() => { if (p.exit
 
 function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who = () => null, deviceOf, tune = null, device = null, canCapture = WIN || process.getuid() === 0, flows = false, names = true } = {}) {
   const dir = path.join(dataDir, 'ids'); const F = (n) => path.join(dir, n); const LOG = F('eve.json');
-  const info = { exe: null, version: null }; const fresh = () => new Events(onName, { names, isHome, deviceOf }); let ev; let state = 'off'; let message = ''; let child = null; let timer = null; let chosen = ''; let note = ''; let started = null; let tail = []; let updating = false; let stopping = null; let run = 0;
+  const info = { exe: null, version: null }; const fresh = () => new Events(onName, { names, isHome, deviceOf }); let ev; let state = 'off'; let message = ''; let child = null; let timer = null; let chosen = ''; let note = ''; let started = null; let tail = []; let updating = false; let setupMissing = false; let stopping = null; let run = 0;
   const rulesMeta = () => { try { return JSON.parse(fs.readFileSync(F('rules.json'), 'utf8')); } catch { return null; } };
   const sharedLog = () => (WIN ? null : ['/var/log/suricata/eve.json', '/opt/homebrew/var/log/suricata/eve.json', '/usr/local/var/log/suricata/eve.json'].find((f) => { try { fs.accessSync(f, fs.constants.R_OK); return Date.now() - fs.statSync(f).mtimeMs < 3600000; } catch { return false; } }));
   const detect = async () => { const exe = findSuricata(); if (exe !== info.exe || (exe && !info.version)) { info.exe = exe; info.version = exe && hasNpcap() ? await version(exe) : null; } };
@@ -238,19 +238,24 @@ function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who =
     const e = own.filter((l) => /^E: |error/i.test(l)).slice(-2).join(' ') || own.slice(-1).join('');
     return `Suricata stopped (code ${code}). ${e}`.slice(0, 600);
   };
-  async function start() {
-    if (state !== 'off') return; const me = ++run; const gone = () => me !== run; // Stop was pressed meanwhile
+  // network: 'picked' needs the chosen network or else the one that leads to the internet, 'main' the latter; without it any network will do.
+  async function start({ network = '' } = {}) {
+    if (state !== 'off') return; setupMissing = false;
+    // Missing parts are final on Windows. Elsewhere a Suricata service may still be starting.
+    const missing = (t) => { setupMissing = WIN || !!device; return new Error(t); };
+    const me = ++run; const gone = () => me !== run; // Stop was pressed meanwhile
     state = 'starting'; message = ''; note = ''; tail = []; ev = fresh();
     try {
       if (stopping) await stopping;
       const shared = device ? null : sharedLog();
       if (shared) { const read = follow(shared, true, (l) => ev.line(l)); timer = setInterval(read, 2000); state = 'on'; note = `Reading the Suricata service on this computer (${shared}).`; started = Date.now(); return; }
       await detect();
-      if (!info.exe) throw new Error('Suricata is not installed yet.'); if (!hasNpcap()) throw new Error('Npcap is not installed yet.');
-      const meta = rulesMeta(); if (!meta || !exists(F('homeguard.rules'))) throw new Error('Get the detection rules first.');
+      if (!info.exe) throw missing('Suricata is not installed yet.'); if (!hasNpcap()) throw missing('Npcap is not installed yet.');
+      const meta = rulesMeta(); if (!meta || !exists(F('homeguard.rules'))) throw missing('Get the detection rules first.');
       if (!canCapture) throw new Error('Packet capture needs administrator rights here. Run Suricata as a service instead (steps below); HomeGuard then reads its alerts.');
-      const list = interfaces(); const pick = list.find((i) => i.address === chosen); const main = await mainAddress(); const nic = pick || list.find((i) => i.address === main) || list[0];
+      const list = interfaces(); const pick = list.find((i) => i.address === chosen); const main = await mainAddress(); const lead = list.find((i) => i.address === main); const nic = pick || lead || list[0];
       if (!nic && !device) throw new Error('No network connection was found.');
+      if (network && !device && !(network === 'picked' && chosen ? pick : pick || lead)) throw new Error(network === 'picked' && chosen ? 'The network you picked is not connected yet.' : 'No network connection was found.');
       await endLeftover(); if (gone()) return; clean();
       // Suricata's own rule descriptions: next to the program on Windows, in its settings folder elsewhere; else the ones that came with the rules.
       const near = [path.dirname(info.exe), '/etc/suricata', '/opt/homebrew/etc/suricata', '/usr/local/etc/suricata', dir]; const cfg = (n) => (exists(F(n)) ? F(n) : near.map((d) => path.join(d, n)).find(exists)) || F(n);
@@ -285,7 +290,7 @@ function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who =
   }
   endLeftover().then(() => { if (!child) clean(); }); // after a crash or a normal close
   return {
-    start() { start(); }, stop, get state() { return state; }, stopped: () => stopping || Promise.resolve(), update() { update(); }, startAndWait: start, updateAndWait: update,
+    start() { start(); }, stop, get state() { return state; }, get message() { return message; }, get setupMissing() { return setupMissing; }, get chosen() { return chosen; }, say(t) { message = t; }, stopped: () => stopping || Promise.resolve(), update() { update(); }, startAndWait: start, updateAndWait: update,
     choose(a) { chosen = String((a && a.address) || ''); },
     clear() { ev = fresh(); },
     // One ordinary DNS lookup of a made-up name; a built-in rule looks for it.
@@ -293,7 +298,7 @@ function createIds({ dataDir, redact = (x) => x, onName, fetch = download, who =
     alerts() { return state === 'on' || ev.total ? listed().map((a) => ({ about: a.about, tune: a.tune, severity: a.severity, title: `IDS: ${a.title}`, detail: `${a.from} to ${a.to}${a.name ? ` (${a.name})` : ''}${a.category ? `. ${a.category}` : ''}.${a.program ? ` Program on that computer: ${a.program}.` : ''}`, first: a.first, last: a.last, count: a.count })) : []; },
     async read() {
       if (state === 'off') await detect(); const list = tune ? tune.split(listed()) : listed(); const rules = rulesMeta();
-      return redact({ state, message, note, started, updating, platform: process.platform, installed: !!info.exe, version: info.version, npcap: hasNpcap(), shared: !!sharedLog(), root: !WIN && canCapture, rules, interfaces: interfaces(), chosen, total: ev.total, seen: ev.seen, signatures: list.length, alerts: list.slice(0, 200), names: ev.names.slice(0, 150), devices: [...ev.devices.values()].sort((a, b) => b.down + b.up - a.down - a.up).slice(0, 300) });
+      return redact({ state, message, note, started, updating, platform: process.platform, installed: !!info.exe, version: info.version, npcap: hasNpcap(), shared: !!sharedLog(), root: !WIN && canCapture, rules, interfaces: interfaces(), chosen: interfaces().some((i) => i.address === chosen) ? chosen : '', total: ev.total, seen: ev.seen, signatures: list.length, alerts: list.slice(0, 200), names: ev.names.slice(0, 150), devices: [...ev.devices.values()].sort((a, b) => b.down + b.up - a.down - a.up).slice(0, 300) });
     },
   };
 }

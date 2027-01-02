@@ -355,5 +355,51 @@ Object.assign(tests, {
   },
   async 'ids: stopping ends a Suricata that ignores the first request'() { if (process.platform === 'win32') return; const p = require('child_process').spawn('sh', ['-c', 'trap "" TERM; echo up; while :; do sleep 0.2; done'], { stdio: ['ignore', 'pipe', 'ignore'] }); await new Promise((r) => p.stdout.once('data', r)); const end = new Promise((r) => p.once('exit', (_c, s) => r(s))); IDS.endProcess(p, 300); assert.strictEqual(await end, 'SIGKILL'); },
 });
+const { createResume } = require('../server/resume.js');
+// A pretend detection whose starts end as listed, and a clock that only moves when someone waits.
+function resumeKit(d, results = ['on'], { each = () => {}, ...more } = {}) {
+  let clock = 0; const log = []; const ids = { state: 'off', message: '', setupMissing: false, chosen: '', start() { log.push('start'); this.state = 'on'; }, stop() { log.push('stop'); this.state = 'off'; }, choose(a) { this.chosen = a.address; }, say(x) { this.message = x; },
+    async startAndWait({ network }) { const r = results.length > 1 ? results.shift() : results[0]; log.push(`try ${network}`); this.message = ''; this.setupMissing = false; if (r === 'on') this.state = 'on'; else if (r === 'dies') { this.state = 'on'; this.dies = clock + 4000; } else if (r === 'slow') { this.state = 'starting'; this.ready = clock + 20000; } else { this.message = r; this.setupMissing = /installed|rules/.test(r); } } };
+  const r = createResume({ dir: d, ids, now: () => clock, sleep: async (ms) => { clock += ms; if (ids.dies && clock >= ids.dies) { ids.dies = 0; ids.state = 'off'; ids.message = 'Suricata stopped (code 1).'; } if (ids.ready && clock >= ids.ready) { ids.ready = 0; ids.state = 'on'; } each(r, clock, ids); }, ...more }); return { r, ids, log, time: () => clock };
+}
+Object.assign(tests, {
+  async 'resume: only the two buttons change what is remembered'() {
+    const d = temp(); const saved = () => { try { return JSON.parse(fs.readFileSync(path.join(d, 'detection.json'), 'utf8')).on; } catch { return null; } };
+    let k = resumeKit(d); await k.r.afterSignIn(); assert.deepStrictEqual(k.log, []); assert.strictEqual(saved(), null); // never turned on: nothing starts, nothing is written
+    k.r.start(); assert.strictEqual(saved(), true); const before = fs.statSync(path.join(d, 'detection.json')).mtimeMs; k.r.end(); k.ids.stop(); assert.strictEqual(saved(), true); // quitting
+    k = resumeKit(d); await k.r.afterSignIn(); assert.strictEqual(k.ids.state, 'on'); k.ids.state = 'off'; assert.strictEqual(saved(), true); assert.strictEqual(fs.statSync(path.join(d, 'detection.json')).mtimeMs, before); // a crash, or Suricata ending by itself
+    k.r.stop(); assert.strictEqual(saved(), false); k = resumeKit(d); await k.r.afterSignIn(); assert.deepStrictEqual(k.log, []);
+    fs.writeFileSync(path.join(d, 'detection.json'), '{bad'); k = resumeKit(d); await k.r.afterSignIn(); assert.deepStrictEqual(k.log, []); fs.rmSync(d, { recursive: true });
+    const main = fs.readFileSync(path.join(__dirname, '../app/main.js'), 'utf8'); assert.strictEqual(main.match(/detection\.afterSignIn\(\)/g).length, 1); assert(main.indexOf('if (ASK.background ||') < main.indexOf('detection.afterSignIn()') && main.indexOf('detection.afterSignIn()') < main.indexOf('} else open();')); // after a sign-in start only
+  },
+  async 'resume: the real start code ends with a reason when it cannot start'() {
+    const d = temp(); const i = IDS.createIds({ dataDir: d, canCapture: false }); for (const network of ['', 'picked', 'main']) { await i.startAndWait({ network }); if (i.state === 'on') { i.stop(); continue; } assert.strictEqual(i.state, 'off'); assert.match(i.message, /not installed yet|detection rules first/); assert.strictEqual(i.setupMissing, process.platform === 'win32'); } // "on" only where a Suricata service runs
+    fs.writeFileSync(path.join(d, 'detection.json'), '{"on":true}'); const r = createResume({ dir: d, ids: i, every: 5, keepTrying: 30 }); await r.afterSignIn(); if (i.state === 'off') assert.match(i.message, /so it is off\. (Suricata|Npcap|Get)/); i.stop(); fs.rmSync(d, { recursive: true });
+  },
+  async 'resume: waits for the network, and survives a false start'() {
+    const d = temp(); resumeKit(d).r.start(); const N = 'No network connection was found.'; let said = ''; let k = resumeKit(d, [N, N, N, 'dies', 'slow'], { each: (r, _t, ids) => { if (ids.state === 'off') { said = ids.message; assert(r.waiting); } } });
+    await k.r.afterSignIn(); assert.strictEqual(k.ids.state, 'on'); assert.strictEqual(k.log.length, 5); assert(!k.r.waiting); assert.match(said, /turning it back on.*Trying again/);
+    k = resumeKit(d, [N]); await k.r.afterSignIn(); assert.strictEqual(k.ids.state, 'off'); assert(!k.r.waiting); assert.match(k.ids.message, /so it is off\. No network connection was found\./); assert(k.time() >= 300000 && k.time() < 320000, String(k.time())); assert.deepStrictEqual([k.log[0], k.log[k.log.length - 1]], ['try picked', 'try main']); assert(createResume({ dir: d, ids: k.ids }).wanted); // tried again next time
+    fs.rmSync(d, { recursive: true });
+  },
+  async 'resume: missing parts are named at once'() {
+    const d = temp(); resumeKit(d).r.start(); for (const why of ['Suricata is not installed yet.', 'Npcap is not installed yet.', 'Get the detection rules first.']) { const k = resumeKit(d, [why]); await k.r.afterSignIn(); assert.strictEqual(k.log.length, 1); assert.strictEqual(k.time(), 0); assert.strictEqual(k.ids.state, 'off'); assert(!k.r.waiting); assert(k.ids.message.endsWith(why)); } fs.rmSync(d, { recursive: true });
+  },
+  async 'resume: the person and quitting come first'() {
+    const d = temp(); resumeKit(d).r.start(); let k = resumeKit(d, ['No network'], { each: (r, t) => { if (t === 15000) r.stop(); } }); await k.r.afterSignIn(); assert.strictEqual(k.log.pop(), 'stop'); assert.strictEqual(k.log.length, 3); assert(!k.r.wanted && !k.r.waiting);
+    resumeKit(d).r.start(); k = resumeKit(d, ['No network'], { each: (r, t) => { if (t === 10000) r.start(); } }); await k.r.afterSignIn(); assert.strictEqual(k.log.pop(), 'start'); assert.strictEqual(k.ids.state, 'on');
+    k = resumeKit(d, ['No network'], { each: (r, t) => { if (t === 10000) r.end(); } }); await k.r.afterSignIn(); assert.strictEqual(k.log.length, 2); assert(k.r.wanted); fs.rmSync(d, { recursive: true });
+  },
+  async 'resume: the picked network is remembered and waited for'() {
+    const d = temp(); let k = resumeKit(d); k.r.choose({ address: '192.168.1.5' }); assert(!k.r.wanted); k.r.start(); k = resumeKit(d); assert.strictEqual(k.ids.chosen, '192.168.1.5');
+    const i = IDS.createIds({ dataDir: d, device: null }); i.choose({ address: '203.0.113.9' }); assert.strictEqual((await i.read()).chosen, ''); assert.strictEqual(i.chosen, '203.0.113.9'); fs.rmSync(d, { recursive: true }); // one that is not connected shows as Automatic
+  },
+  async 'own helper: its exact file is not reported, look-alikes and changed files are'() {
+    const own = 'C:\\Program Files\\HomeGuard\\resources\\link\\homeguard-link.exe'; const seen = (x, o = own, p = 'win32') => { const m = new Monitor(p, o); feed(m, 0, [conn({ process: 'homeguard-link', signer: null, sig: 'NotSigned', exe: own, ...x })]); return m.snapshot().alerts.map((a) => a.severity); };
+    assert.deepStrictEqual(seen({}), []); assert.deepStrictEqual(seen({ exe: own.toUpperCase() }), []); assert.deepStrictEqual(seen({ exe: 'C:\\Users\\u\\AppData\\homeguard-link.exe' }), ['medium']); assert.deepStrictEqual(seen({ exe: 'D:\\homeguard-link.exe' }), ['low']); assert.deepStrictEqual(seen({ sig: 'HashMismatch' }), ['high']); assert.deepStrictEqual(seen({}, null), ['low']); assert.deepStrictEqual(seen({ exe: null }), ['low']);
+    const L = '/tmp/.mount_HomeGuX/resources/link/homeguard-link'; assert.deepStrictEqual(seen({ exe: L }, L, 'linux'), []); assert.deepStrictEqual(seen({ exe: '/tmp/homeguard-link' }, L, 'linux'), ['high']); assert.deepStrictEqual(seen({ exe: L.toUpperCase() }, L, 'linux'), ['medium']);
+    const s = clean(); const c = (exe) => ({ process: 'homeguard-link', exe, sig: 'NotSigned', remote: '9.9.9.9', remotePort: 443 }); s.sections.network.data.established.push(c(own), c('D:\\homeguard-link.exe')); const k = createCore({ dataDir: temp(), collect: async () => s, own }); const r = await k.call('security_check', {}); assert.strictEqual(r.findings.length, 1); assert(r.findings[0].evidence.startsWith('D:')); assert.strictEqual((await k.call('get_details', { section: 'network' })).established.total, 2);
+  },
+});
 process.exitCode = 1; // stays 1 unless the DONE line is reached
 (async () => { let bad = 0; for (const [n, f] of Object.entries(tests)) { try { await f(); console.log('PASS', n); } catch (e) { bad++; console.log('FAIL', n, e.stack); } } console.log(`DONE ${Object.keys(tests).length} tests, ${bad} failed`); process.exit(bad ? 1 : 0); })();

@@ -1,4 +1,5 @@
 'use strict';
+const path = require('path');
 // Turns a raw snapshot into findings. Labels follow the repository's ground rules:
 // [E] = directly observed on this PC, [I] = interpretation that needs a human look.
 
@@ -30,6 +31,11 @@ const bySeverity = (l) => l.sort((a, b) => order[a.severity] - order[b.severity]
 const days = (iso, now) => (iso ? Math.floor((now - Date.parse(iso)) / 864e5) : null);
 
 // Why a program deserves a look, or null.
+// HomeGuard's own helper (homeguard-link) is unsigned, which HomeGuard need not report about itself. Only the exact installed file counts, not
+// the name, and a file changed after signing is still reported.
+const samePath = (a, b) => { const P = /^[a-z]:|\\/i.test(b) ? path.win32 : path.posix; const n = (x) => (P === path.win32 ? P.normalize(x).toLowerCase() : P.normalize(x)); return n(a) === n(b); };
+const ownUnsigned = (x, own) => !!own && !!x.exe && (x.sig === 'NotSigned' || x.sig === 'AdHoc') && samePath(x.exe, own);
+
 function suspicion(x) {
   if (RISKY_CMD.test(x.command || '')) return { severity: 'high', why: 'its command hides or downloads code when it runs' };
   if (x.sig === 'HashMismatch') return { severity: 'high', why: 'its file was changed after it was signed' };
@@ -174,4 +180,4 @@ function diff(before, after) {
 // A full list makes room by dropping its least serious entry, the oldest of those, so a flood of small alerts cannot push out a big one.
 function leastOf(map) { const o = { high: 0, medium: 1, low: 2, info: 3 }; let least = null; for (const e of map) if (!least || o[e[1].severity] > o[least[1].severity]) least = e; return least; }
 
-module.exports = { leastOf, analyse, facts, diff, isPublicIp, isRogueDns, suspicion };
+module.exports = { ownUnsigned, leastOf, analyse, facts, diff, isPublicIp, isRogueDns, suspicion };

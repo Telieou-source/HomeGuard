@@ -1,6 +1,6 @@
 # Installs, updates, uses and uninstalls HomeGuard on a throwaway Windows machine (see .github/workflows/windows.yml). It changes the system: do not
 # run it on your own computer. Needs administrator rights and PowerShell 7.
-param([Parameter(Mandatory)][string]$Old, [Parameter(Mandatory)][string]$New, [string]$Pictures = '.')
+param([Parameter(Mandatory)][string]$Old, [Parameter(Mandatory)][string]$New, [Parameter(Mandatory)][string]$Suricata, [string]$Pictures = '.')
 $ErrorActionPreference = 'Stop'
 if (-not $env:GITHUB_ACTIONS) { throw 'This is only for a throwaway machine.' }
 $dir = "$env:ProgramFiles\HomeGuard"; $exe = "$dir\HomeGuard.exe"; $link = "$dir\resources\link\homeguard-link.exe"; $version = (Get-Content package.json | ConvertFrom-Json).version
@@ -69,6 +69,24 @@ Install $New; Check 'nothing old is left' (Wait-For { (Mine).Count -eq 0 } 5) (N
 '== Started by sign-in, then asked to quit'
 Start-App '--background' | Out-Null; Check 'starts' (Wait-For { (Mine | Where-Object Name -in 'powershell.exe', 'homeguard-link.exe').Count -eq 2 } 40) (Names); Start-Sleep 4; Check 'no window' ((Windows).Count -eq 0)
 $q = Start-Process $exe '--quit' -PassThru; Check '--quit returns' ($q.WaitForExit(20000)); Check 'nothing is left after quitting' (Wait-For { (Mine).Count -eq 0 } 3) "after $script:took s $(Names)"
+
+'== Detection after a sign-in start (with a stand-in for Suricata and Npcap)'
+function Dog { @(Get-Process suricata -ErrorAction SilentlyContinue).Count }
+function Ids { Page "homeguard.call('ids_read').then(r => r.data.state + ' | ' + r.data.message)" }
+function Choice { (Get-Content "$env:LOCALAPPDATA\HomeGuard\detection.json" -ErrorAction SilentlyContinue | ConvertFrom-Json).on }
+function Quit { (Start-Process $exe '--quit' -PassThru).WaitForExit(20000) | Out-Null; Check '  quit leaves nothing' (Wait-For { (Mine).Count -eq 0 -and (Dog) -eq 0 } 5) "$(Names) suricata x$(Dog)" }
+Check 'nothing remembered before the first time' ($null -eq (Choice))
+Start-App | Out-Null; Page "homeguard.call('ids_start').then(r => r.ok)" | Out-Null; Start-Sleep 3; "  $(Ids)"; Check 'Start detection is remembered' ((Choice) -eq $true); Quit; Check 'quitting does not change it' ((Choice) -eq $true)
+Start-App '--background' | Out-Null; Start-Sleep 12; Start-App | Out-Null; Start-Sleep 2; $i = Ids; Check 'missing Suricata: off, with the reason' ($i -like 'off |*so it is off. Suricata is not installed yet.') $i; Quit
+mkdir "$env:ProgramFiles\Suricata", "$env:SystemRoot\System32\Npcap" -Force | Out-Null; Copy-Item $Suricata "$env:ProgramFiles\Suricata\suricata.exe"; 'x' | Set-Content "$env:SystemRoot\System32\Npcap\wpcap.dll"
+Start-App '--background' | Out-Null; Start-Sleep 12; Start-App | Out-Null; Start-Sleep 2; $i = Ids; Check 'missing rules: off, with the reason' ($i -like 'off |*Get the detection rules first.') $i; Quit
+mkdir "$env:LOCALAPPDATA\HomeGuard\ids" -Force | Out-Null; 'alert dns any any -> any any (msg:"x"; sid:1;)' | Set-Content "$env:LOCALAPPDATA\HomeGuard\ids\homeguard.rules"; '{"at":1,"count":1}' | Set-Content "$env:LOCALAPPDATA\HomeGuard\ids\rules.json"
+Start-App '--background' | Out-Null; Check 'detection comes back on by itself' (Wait-For { (Dog) -eq 1 } 60) "after $script:took s"; Start-Sleep 4; Check 'still no window' ((Windows).Count -eq 0)
+Install $New; Check 'update ends detection too' (Wait-For { (Mine).Count -eq 0 -and (Dog) -eq 0 } 5) "$(Names) suricata x$(Dog)"; Check 'update does not change the choice' ((Choice) -eq $true)
+Start-App '--background' | Out-Null; [void](Wait-For { (Dog) -eq 1 } 60); Start-Sleep 3; Mine | Where-Object Name -ne 'powershell.exe' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 7; "  after a crash: $(Names) suricata x$(Dog)"; Check 'a crash does not change the choice' ((Choice) -eq $true)
+Start-App '--background' | Out-Null; Start-Sleep 15; Check 'back on after a crash, with one Suricata' ((Dog) -eq 1) "x$(Dog)"
+Start-App | Out-Null; Start-Sleep 2; $i = Ids; Check 'the page agrees' ($i -like 'on |*') $i; Page "homeguard.call('ids_stop').then(r => r.ok)" | Out-Null; Check 'Stop detection is remembered' ((Wait-For { (Dog) -eq 0 } 5) -and (Choice) -eq $false); Quit
+Start-App '--background' | Out-Null; Start-Sleep 12; Check 'stays off after Stop' ((Dog) -eq 0); Quit
 
 '== A new person: no rules yet'
 Get-NetFirewallApplicationFilter | Where-Object { [Environment]::ExpandEnvironmentVariables("$($_.Program)") -eq $link } | Get-NetFirewallRule | Remove-NetFirewallRule

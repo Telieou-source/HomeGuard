@@ -143,7 +143,10 @@ The first time you close the window, HomeGuard asks whether to keep running or q
   Click it, or start HomeGuard again, to open the window. Its menu, on a right click, shows what is on, counts the high and medium alerts, and has **Quit HomeGuard**.
 - Quitting stops everything HomeGuard started. There are no pop-up alerts, so look at the icon's menu or your phone now and then.
 - **Start HomeGuard when I sign in** is off until you turn it on under **Settings…**. HomeGuard then starts in the background. It needs no
-  administrator rights. **Start detection** still has to be pressed after each start. Uninstalling on Windows removes this setting.
+  administrator rights. Uninstalling on Windows removes this setting.
+- After such a start, intrusion detection comes back on if **Start detection** was your last choice, and stays off if it was **Stop detection**.
+  HomeGuard waits up to five minutes for the network. If detection still cannot start, the **Intrusion detection** page says why and the
+  icon's menu says it is off. When you open HomeGuard yourself, press **Start detection**.
 - Because the Windows app is unsigned, the security check then lists HomeGuard itself as an unsigned startup program.
 - Some Linux desktops, such as GNOME without an extension for it, have no place for the icon. There, closing the window quits HomeGuard.
 
@@ -193,6 +196,9 @@ Good to know:
   the keys are kept only by file permissions. **Sign out** removes this computer from your network there.
 - If the Tailscale app is already connected on the computer, HomeGuard uses that instead.
 - **Never forward HomeGuard's port on your router.**
+- HomeGuard never asks your router for an open port. Version 0.10.3 and earlier could, while access from away was on: Tailscale's library
+  asks by itself (UPnP, NAT-PMP or PCP) to make a faster direct connection. If your router lists such ports, you can delete an entry called
+  `tailscale-portmap`, unless the Tailscale app on another device uses it.
 - **From 0.9.0 or 0.10.0:** the saved link keys are encrypted the first time the link starts again. You stay signed in.
 
 HomeGuard is not made or endorsed by Tailscale. To build the link from source: install [Go](https://go.dev) and run `npm run link`.
@@ -270,7 +276,7 @@ Version 0.10.4, early software. Reports are welcome in [Issues](https://github.c
 | Part | Tried on |
 |---|---|
 | Security check and dashboard | Windows; Linux in a test machine, not yet on a real desktop |
-| Running in the background | Windows and Linux in test machines, with updating and uninstalling on Windows; not yet on a Mac |
+| Running in the background | Windows 11, and Windows and Linux test machines, with updating and uninstalling on Windows; not yet on a Mac |
 | Intrusion detection | Windows with Suricata 8.0.9; Linux with Suricata 7.0.3 |
 | Home network, linking, sensor | A simulated network on Linux; not yet on a real switch or Raspberry Pi |
 | Phone page | A real iPhone; not yet a real Android phone |

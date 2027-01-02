@@ -15,11 +15,11 @@ const PORTS = { 20: 'FTP', 21: 'FTP', 22: 'SSH', 23: 'Telnet', 25: 'Email', 53: 
 const ODD = { 23: 'Telnet sends everything unprotected', 139: 'Windows file sharing should stay inside the home network', 445: 'Windows file sharing should stay inside the home network', 3389: 'Remote Desktop to an internet address', 4444: 'this port is a common default of attack tools', 6667: 'IRC is rarely used today and has been used to control infected computers' };
 
 class Monitor {
-  constructor(platform = process.platform) {
-    this.platform = platform; this.series = []; this.active = new Map(); this.dest = new Map(); this.prog = new Map(); this.ports = new Map();
+  constructor(platform = process.platform, own = null) {
+    this.platform = platform; this.own = own; this.series = []; this.active = new Map(); this.dest = new Map(); this.prog = new Map(); this.ports = new Map();
     this.hosts = new Map(); this.alerts = new Map(); this.listen = null; this.openNow = []; this.recent = []; this.beacon = new Map(); this.prev = null; this.started = null; this.seq = 0; this.owners = new Map();
   }
-  suspicion(x) { return this.platform === 'win32' ? R.suspicion(x) : V.suspicion(x, this.platform); }
+  suspicion(x) { return R.ownUnsigned(x, this.own) ? null : this.platform === 'win32' ? R.suspicion(x) : V.suspicion(x, this.platform); }
   alert(key, t, severity, title, detail, group) {
     const a = this.alerts.get(key);
     if (a) { a.count++; a.last = t; return; }
@@ -156,13 +156,13 @@ function unixSource(onSample, onError) {
 }
 
 // What the app uses: start, stop, read.
-function createMonitor({ source = process.platform === 'win32' ? windowsSource : unixSource, redact = (x) => x, extra = () => [], tune = null } = {}) {
-  let m = new Monitor(); let stop = null; let error = null;
+function createMonitor({ source = process.platform === 'win32' ? windowsSource : unixSource, redact = (x) => x, extra = () => [], tune = null, own = null } = {}) {
+  let m = new Monitor(process.platform, own); let stop = null; let error = null;
   return {
     start() { if (stop) return; error = null; m.prev = null; stop = source((s) => { error = null; m.ingest(s); }, (e, dead) => { error = e; if (dead) stop = null; }); },
     stop() { if (stop) { stop(); stop = null; } },
     get running() { return !!stop; },
-    clear() { m = new Monitor(); },
+    clear() { m = new Monitor(process.platform, own); },
     learn(ip, name) { m.hosts.set(ip, name); if (m.hosts.size > 5000) m.hosts.delete(m.hosts.keys().next().value); },
     who: (port, remote) => m.who(port, remote),
     own() { return redact(m.snapshot()); }, // without alerts from elsewhere

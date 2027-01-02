@@ -6,6 +6,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { createCore, stopChecks, redactor, DATA } = require('../server/index.js');
 const { createMonitor } = require('../server/monitor.js');
+const { createResume } = require('../server/resume.js');
 const { createIds, LINKS } = require('../server/ids.js');
 const { createHome } = require('../server/home.js');
 const { createPhone, tailscale, PORT: PHONE_PORT } = require('../server/phone.js');
@@ -18,7 +19,8 @@ const PAGE = path.join(__dirname, 'index.html');
 const PAGE_URL = pathToFileURL(PAGE).href;
 const ACTIONS = new Set(['security_check', 'all_details', 'save_baseline', 'whats_changed', 'request_fix', 'fix_status']);
 const MONITOR = { monitor_start: 'start', monitor_stop: 'stop', monitor_clear: 'clear', monitor_read: 'read' };
-const IDS = { ids_start: 'start', ids_stop: 'stop', ids_update: 'update', ids_choose: 'choose', ids_clear: 'clear', ids_test: 'test', ids_read: 'read' };
+const DETECT = { ids_start: 'start', ids_stop: 'stop', ids_choose: 'choose' }; // remembered for the next sign-in
+const IDS = { ids_update: 'update', ids_clear: 'clear', ids_test: 'test', ids_read: 'read' };
 const HOME = { home_read: 'read', home_scan: 'scan', home_set: 'setHome', home_label: 'label', home_known: 'known', home_forget: 'forget', link_add: 'add', link_remove: 'remove', share_on: 'shareOn', share_off: 'shareOff' };
 const PHONE = { phone_add: 'add', phone_remove: 'remove', phone_off: 'off' };
 let win = null; let tray = null; let quitting = false; let leaving = false; let question = null;
@@ -45,18 +47,20 @@ else {
     // Only this person's account may look into HomeGuard's folder. Windows already sees to that.
     if (process.platform !== 'win32') try { fs.mkdirSync(DATA, { recursive: true }); fs.chmodSync(DATA, 0o700); for (const f of ['away.json']) if (fs.existsSync(path.join(DATA, f))) fs.chmodSync(path.join(DATA, f), 0o600); } catch { /* keep going */ }
     let lastCheck = null; let lastFile = null;
-    const core = createCore({ source: 'App', waitMs: 300000 });
+    const exe = `homeguard-link${process.platform === 'win32' ? '.exe' : ''}`; const helper = app.isPackaged ? path.join(process.resourcesPath, 'link', exe) : path.join(__dirname, '..', 'link', 'bin', `${process.platform}-${process.arch}`, exe); const own = app.isPackaged ? helper : null;
+    const core = createCore({ source: 'App', waitMs: 300000, own });
     let monitor = null; let home = null; const tune = createTune({ dataDir: DATA });
     const ids = createIds({ dataDir: DATA, redact: redactor(null), onName: (ip, name) => monitor.learn(ip, name), tune, who: (port, ip) => monitor.who(port, ip), deviceOf: (ip, mac) => home.who(ip, mac) });
     // Pairing keys are kept with the system's own secret store where there is one.
     const seal = (t) => (safeStorage.isEncryptionAvailable() ? `s:${safeStorage.encryptString(t).toString('base64')}` : t);
     const unseal = (t) => (t.startsWith('s:') ? safeStorage.decryptString(Buffer.from(t.slice(2), 'base64')) : t);
     home = createHome({ dataDir: DATA, seal, unseal, version: app.getVersion(), getMonitor: () => monitor.own(), getIds: () => ids.read(), getAlerts: () => [...monitor.own().alerts, ...ids.alerts()] });
-    monitor = createMonitor({ redact: redactor(null), extra: () => [...ids.alerts(), ...home.alerts()], tune });
+    monitor = createMonitor({ redact: redactor(null), extra: () => [...ids.alerts(), ...home.alerts()], tune, own });
+    const detection = createResume({ dir: DATA, ids });
     home.start();
     // The private link is built in. If the Tailscale app already runs on this computer, that one is used and the built-in one stays off.
-    const test = process.env.HOMEGUARD_TEST_CONTROL || ''; const exe = `homeguard-link${process.platform === 'win32' ? '.exe' : ''}`;
-    const link = createAway({ dir: DATA, seal, unseal, port: PHONE_PORT, control: test, bin: app.isPackaged ? path.join(process.resourcesPath, 'link', exe) : path.join(__dirname, '..', 'link', 'bin', `${process.platform}-${process.arch}`, exe), name: `homeguard-${require('os').hostname().toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`, onLogin: (u) => { if (!test) shell.openExternal(u); else console.log(`LOGIN ${u}`); }, onAddress: () => phone.recheck() });
+    const test = process.env.HOMEGUARD_TEST_CONTROL || '';
+    const link = createAway({ dir: DATA, seal, unseal, port: PHONE_PORT, control: test, bin: helper, name: `homeguard-${require('os').hostname().toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`, onLogin: (u) => { if (!test) shell.openExternal(u); else console.log(`LOGIN ${u}`); }, onAddress: () => phone.recheck() });
     // The person picks the place in the system's own save window; the page never sees or sets a path.
     const EXPORT = {
       async export_save({ format, parts, hide } = {}) {
@@ -71,7 +75,7 @@ else {
     const phone = createPhone({ dataDir: DATA, tail: () => (link.on ? link.address() : tailscale()), seal, unseal, address: () => home.address(), data: async () => ({ home: home.read(), monitor: monitor.read(), ids: await ids.read(), name: require('os').hostname(), version: app.getVersion() }) });
     phone.start(); link.start();
     // Everything HomeGuard started ends with it. The private link and Suricata may need a moment to close.
-    let stopped = null; const stopAll = () => { stopped ||= (() => { monitor.stop(); ids.stop(); home.stop(); phone.stop(); stopChecks(); if (tray) tray.destroy(); tray = null; return Promise.race([Promise.all([link.stop(), ids.stopped()]), new Promise((r) => setTimeout(r, 6000))]); })(); return stopped; };
+    let stopped = null; const stopAll = () => { stopped ||= (() => { detection.end(); monitor.stop(); ids.stop(); home.stop(); phone.stop(); stopChecks(); if (tray) tray.destroy(); tray = null; return Promise.race([Promise.all([link.stop(), ids.stopped()]), new Promise((r) => setTimeout(r, 6000))]); })(); return stopped; };
     app.on('will-quit', (e) => { const done = stopAll(); if (leaving) return; e.preventDefault(); done.then(() => app.exit(0)); });
     if (process.platform !== 'win32') powerMonitor.on('shutdown', () => { leaving = true; quit(); });
     // Settings
@@ -83,7 +87,7 @@ else {
     session.defaultSession.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|devtools):/.test(d.url) }));
     session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false));
     ipcMain.handle('homeguard', async (e, name, args) => {
-      if (!e.senderFrame || e.senderFrame.url.split('#')[0] !== PAGE_URL || !(ACTIONS.has(name) || Object.hasOwn(MONITOR, name) || Object.hasOwn(IDS, name) || Object.hasOwn(HOME, name) || Object.hasOwn(PHONE, name) || Object.hasOwn(AWAY, name) || Object.hasOwn(TUNE, name) || Object.hasOwn(EXPORT, name) || Object.hasOwn(SETTINGS, name) || name === 'copy_code' || name === 'copy_text' || name === 'open_link')) throw new Error('Not allowed.');
+      if (!e.senderFrame || e.senderFrame.url.split('#')[0] !== PAGE_URL || !(ACTIONS.has(name) || Object.hasOwn(MONITOR, name) || Object.hasOwn(IDS, name) || Object.hasOwn(DETECT, name) || Object.hasOwn(HOME, name) || Object.hasOwn(PHONE, name) || Object.hasOwn(AWAY, name) || Object.hasOwn(TUNE, name) || Object.hasOwn(EXPORT, name) || Object.hasOwn(SETTINGS, name) || name === 'copy_code' || name === 'copy_text' || name === 'open_link')) throw new Error('Not allowed.');
       if (name === 'open_link') { const to = { ...LINKS, claude: 'https://claude.ai/new' }; if (Object.hasOwn(to, args)) await shell.openExternal(to[args]); return { ok: true }; }
       if (name === 'copy_text') { clipboard.writeText(String(args || '').slice(0, 200000)); return { ok: true }; }
       if (name === 'copy_code') { const c = home.read().share; if (c) clipboard.writeText(c); return { ok: true }; }
@@ -93,6 +97,7 @@ else {
       if (Object.hasOwn(TUNE, name)) { try { tune[TUNE[name]](args); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; } }
       if (Object.hasOwn(AWAY, name)) { try { await AWAY[name](args); return { ok: true, data: { ...phone.read(), link: link.read() } }; } catch (err) { return { ok: false, error: err.message }; } }
       if (PHONE[name]) { try { return { ok: true, data: await phone[PHONE[name]](args) }; } catch (err) { return { ok: false, error: err.message }; } }
+      if (Object.hasOwn(DETECT, name)) { try { detection[DETECT[name]](args); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; } }
       if (IDS[name]) { try { return { ok: true, data: await ids[IDS[name]](args) }; } catch (err) { return { ok: false, error: err.message }; } }
       try { const data = MONITOR[name] ? monitor[MONITOR[name]]() : await core.call(name, args); if (name === 'security_check' && data && data.findings) lastCheck = data; return { ok: true, data }; } catch (err) { return { ok: false, error: err.message }; }
     });
@@ -124,7 +129,7 @@ else {
     show = () => { if (quitting) return; if (!(win && win.isVisible()) && replaced()) { app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--background') }); quit(); return; } if (!win) { open(); return; } if (win.isMinimized()) win.restore(); win.show(); win.focus(); };
 
     // The icon that stays when the window is closed
-    const status = () => statusText({ monitoring: monitor.running, detection: ids.state, alerts: monitor.read(0).now.alerts });
+    const status = () => statusText({ monitoring: monitor.running, detection: detection.waiting && ids.state === 'off' ? 'starting' : ids.state, alerts: monitor.read(0).now.alerts });
     const menu = (text) => Menu.buildFromTemplate([{ label: 'Open HomeGuard', click: () => show() }, { type: 'separator' }, { label: text, enabled: false }, { type: 'separator' }, { label: 'Quit HomeGuard', click: quit }]);
     const makeTray = () => {
       if (tray || quitting) return;
@@ -138,6 +143,7 @@ else {
     monitor.start(); // also without the window
     const atLogin = () => { const l = app.getLoginItemSettings(); return l.openAtLogin && l.wasOpenedAtLogin; };
     if (ASK.background || (process.platform === 'darwin' && atLogin())) {
+      detection.afterSignIn();
       // At sign-in the desktop may still be starting. If it never offers a place for the icon, the window opens as usual.
       (async () => { for (let i = 0; i < 20 && !quitting; i++) { if (await hasTray()) { makeTray(); return; } await new Promise((r) => setTimeout(r, 2000)); } show(); })();
     } else open();

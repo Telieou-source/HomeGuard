@@ -28,6 +28,10 @@ jobs:
       - name: Tests with the Windows scripts
         run: $env:PWSH = (Get-Command pwsh).Source; npm test
       - run: bash link/build.sh
+      - name: Test the private link
+        run: cd link; go test .
+      - name: A stand-in for Suricata
+        run: go build -o fake-suricata.exe ./tests/fake-suricata/main.go
       - run: npx electron-builder --win --publish never
       - name: The version to update from
         run: |
@@ -37,7 +41,7 @@ jobs:
       - name: Install, update, use, uninstall
         run: |
           mkdir pictures | Out-Null
-          ./tests/windows.ps1 -Old (Resolve-Path old.exe) -New (Resolve-Path dist/HomeGuard-*-win-x64.exe) -Pictures pictures
+          ./tests/windows.ps1 -Old (Resolve-Path old.exe) -New (Resolve-Path dist/HomeGuard-*-win-x64.exe) -Suricata (Resolve-Path fake-suricata.exe) -Pictures pictures
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
